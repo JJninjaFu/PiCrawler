@@ -18,6 +18,6 @@ sudo reboot
 
 ## Status
 - [x] Pi set up (Raspberry Pi OS trixie, Python 3.13)
-- [ ] SunFounder libraries installed
+- [x] SunFounder libraries installed (robot-hat 2.5.8, vilib 0.4.0, picrawler 2.1.4)
 - [ ] Robot assembled
 - [ ] Servos calibrated
