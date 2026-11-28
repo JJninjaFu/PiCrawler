@@ -8,7 +8,7 @@ JJ & Michael's SunFounder PiCrawler (4-legged spider robot) on a Raspberry Pi 5.
 - `tests/` - tests (runnable without hardware)
 - `logs/` - install/run logs (not tracked in git)
 
-SunFounder libraries live in `/home/user/sunfounder/` (robot-hat, vilib, picrawler).
+SunFounder libraries live in `~/sunfounder/` of the user who ran sudo (robot-hat, vilib, picrawler).
 
 ## Setup
 ```bash
