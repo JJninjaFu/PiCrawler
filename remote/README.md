@@ -11,6 +11,7 @@ Drive Spidey from a phone browser: two floating sticks (each appears under your 
   - *classic* is SunFounder's built-in forward/back/turn moves, as before. They can't strafe, so a sideways push turns. Use it if smooth misbehaves.
 - **speed** is gentle (40) at start. In smooth mode it sets the step rhythm: 20 is 3.2 s per full cycle of all four legs, 100 is 2.0 s. Strides are 70 mm forward, 60 mm back and 40 mm sideways at full stick.
 - **🎤 hold to talk** plays your voice through the robot's speaker while you hold it. One phone talks at a time; the others see who. It only works on the secure page, see below.
+- **Our dances** (Groove, Twist, Hula, Headbang, Tap dance, Wave combo, Victory, Full routine) come after SunFounder's tricks. They play through the same 50 Hz rate-limited servo path as smooth mode, and the speed slider sets their tempo: 40 plays them at about two thirds of their designed pace, 100 at 1.2x. Preview them in the sim first (Dance button).
 - **colours: fixed / raw** swaps red and blue in the camera feed. Fixed is the default because the feed came out blue on the robot.
 
 ## Start it (on the Pi)
@@ -68,7 +69,7 @@ JJ and Michael can both open it at the same time. Both see the camera and both c
 ## Safety
 
 - **Dead man:** the phone repeats the joystick every 0.15 s. If the Pi hears nothing for 0.7 s (phone locked, Wi-Fi dropped, app switched), Spidey stops walking.
-- **STOP**: in smooth mode the robot freezes within 20 ms and puts any lifted foot straight down. In classic mode it takes effect after the leg move in progress.
+- **STOP**: in smooth mode the robot freezes within 20 ms and puts any lifted foot straight down. During one of our dances, a lifted foot goes back down on its spot while the body is still leaned off it, then the body returns to the normal stand with all four feet down. In classic mode it takes effect after the leg move in progress.
 - **Smooth mode limits:** every foot target is checked against the leg's reach and SunFounder's servo limits, and no servo is allowed to move faster than 428 degrees a second (SunFounder's own servo limit; the gait stays under it even at speed 100, so the limit is only a safety net). Every 10 s of walking the console prints `gait timing`: how long a servo write takes and how many 20 ms ticks ran late. If `late_pct` is high, the Pi can't keep up and that alone would make the walk stutter. Servo angles go through `Picrawler.servo_write_all`, so your calibration offsets are applied.
 - **Getting into smooth mode** from a SunFounder pose (sitting, or SunFounder's stand, which has two feet tucked in) raises the body in place, then moves each foot that is off its spot with a lift, one foot at a time, so no loaded foot gets dragged.
 - The battery voltage is in the top bar; it turns orange under 7.0 V and red under 6.6 V (two 18650 cells).
@@ -84,6 +85,7 @@ W/S or up/down for forward and back, A/D sideways, Q/E or left/right to rotate, 
 - `controller.py` the one thread that moves the robot, the stop logic and the button list (`ACTIONS`)
 - `camera.py` shared MJPEG stream: one encoder for all viewers, and only while someone is watching. It also loosens vilib's 60 fps setting so auto exposure can use up to 1/10 s indoors.
 - `../src/picrawler_app/gait.py` the strafe/rotate gait (`../tests/test_gait.py` checks every stick combination stays reachable and inside the servo limits)
+- `tricks.py` plays our dances (`../src/picrawler_app/moves.py`) on the robot thread
 - `static/index.html` the phone page
 - `talk.py` the talk button: one talker at a time, phone audio into `aplay`
 - `../tests/test_remote.py`, `../tests/test_talk.py` hardware-free tests (`python3 -m unittest`)
@@ -98,3 +100,4 @@ Not tested on the robot yet:
 - The camera colour swap and exposure change (red/blue swapped in our encoder; exposure through `Vilib.set_controls`).
 - The battery voltage thresholds.
 - The talk button on the real speaker, and on iPhone Safari with the self-signed certificate (tested only in headless Chromium with a fake mic).
+- Our dances. First time: speed 20 or 40, one move at a time, hand near the robot. The stability check assumes the weight is centred on the body; if it tips toward a lifted leg, `SHIFT` in `moves.py` (how far the body leans first) is the number to raise.

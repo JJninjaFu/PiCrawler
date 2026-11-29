@@ -36,6 +36,13 @@ sudo reboot
 - Still to check on the real robot: leg order (RF, LF, LR, RR like SunFounder's library) and which way positive gamma turns.
 - Test hook: `window.__sim.sim(seconds, {fwd, str, turn})` steps headless, `__sim.frame()` renders.
 
+## Dances and tricks
+`src/picrawler_app/moves.py` holds our own moves as keyframed poses: Groove, Twist, Hula, Headbang, Tap dance, Wave combo, Victory, and a Full routine that chains them (about a minute). A pose is the body's offset and tilt (x, y, z, roll, pitch, yaw) plus an offset per foot; feet on the ground stay planted while the body moves.
+
+- `check(move)` samples a move at 100 Hz and refuses it unless every foot is reachable, every servo stays 3 degrees inside SunFounder's limits, no servo moves faster than 300 degrees a second at the fastest tempo, and the body's centre stays at least 15 mm inside the feet that are on the ground. So at most one foot is ever up, and only after the body has leaned off it. `tests/test_moves.py` runs this on every move.
+- To add a move: write a function like `groove()` with `Move.to(seconds, x=..., roll=..., feet={RF: (dx, dy, dz)})`, use `_lift`/`_drop` for any foot that leaves the ground, end with `.home()`, add it to `MOVES`, then run `PYTHONPATH=src python3 -m picrawler_app.moves` to check it and regenerate `sim/moves.json`.
+- In the sim: the **Dance** button lists the moves with a tempo slider. On the phone remote they are extra trick buttons.
+
 ## Tests
 No hardware needed: `python3 -m unittest` (or `pytest`) from the repo root.
 
