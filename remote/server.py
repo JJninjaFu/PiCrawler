@@ -54,6 +54,7 @@ class Remote:
         s["camera"] = self.camera is not None
         s["camera_note"] = self.camera_note
         s["viewers"] = self.camera.viewers if self.camera else 0
+        s["swap_rb"] = bool(self.camera and self.camera.swap_rb)
         try:
             s["battery"] = round(self.battery(), 2) if self.battery else None
         except Exception:
@@ -127,11 +128,17 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/stop":
                 ctl.stop(by=name)
             elif path == "/api/drive":
-                ctl.set_drive(data.get("x", 0), data.get("y", 0), by=name, press=bool(data.get("press")))
+                ctl.set_drive(data.get("x", 0), data.get("y", 0), data.get("r", 0),
+                              by=name, press=bool(data.get("press")))
+            elif path == "/api/mode":
+                ctl.set_mode(str(data.get("mode")), by=name)
             elif path == "/api/action":
                 ctl.action(str(data.get("action")), by=name)
             elif path == "/api/speed":
                 ctl.set_speed(data.get("speed", 70), by=name)
+            elif path == "/api/camera":
+                if r.camera and "swap_rb" in data:
+                    r.camera.swap_rb = bool(data["swap_rb"])
             elif path == "/api/hello":
                 pass
             else:
@@ -162,13 +169,13 @@ def make_battery(dry_run):
         return None
 
 
-def make_camera(dry_run, enabled, log):
+def make_camera(dry_run, enabled, log, swap_rb=True, ev=0.5):
     if not enabled:
         return None, "camera off (--no-camera)"
     from camera import Camera, test_pattern_source, vilib_source
     try:
-        src = test_pattern_source() if dry_run else vilib_source(log=log)
-        return Camera(src, log=log), None
+        src = test_pattern_source() if dry_run else vilib_source(ev=ev, log=log)
+        return Camera(src, swap_rb=swap_rb and not dry_run, log=log), None
     except Exception as e:
         log(f"camera unavailable: {e}")
         return None, f"camera unavailable: {e}"
@@ -192,12 +199,15 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="no servos, fake camera")
     ap.add_argument("--no-camera", action="store_true")
     ap.add_argument("--no-sit", action="store_true", help="don't sit down when the server stops")
+    ap.add_argument("--no-swap-rb", action="store_true",
+                    help="don't swap red and blue in the camera feed (use if faces look blue)")
+    ap.add_argument("--ev", type=float, default=0.5, help="camera brightness in stops (-2..2)")
     a = ap.parse_args(argv)
     log = lambda m: print(m, flush=True)  # noqa: E731
 
     crawler, dry = make_robot(a.dry_run, log)
     ctl = Controller(crawler, dry_run=dry, log=log).start()
-    cam, note = make_camera(dry, not a.no_camera, log)
+    cam, note = make_camera(dry, not a.no_camera, log, swap_rb=not a.no_swap_rb, ev=a.ev)
     Handler.remote = Remote(ctl, cam, make_battery(dry), note)
 
     srv = ThreadingHTTPServer((a.host, a.port), Handler)

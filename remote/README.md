@@ -1,6 +1,16 @@
 # Phone remote
 
-Drive Spidey from a phone browser: a floating joystick (it appears under your thumb) to walk and turn, buttons for tricks, a speed slider, a big STOP, and the live camera. No app, nothing to install on the phone.
+Drive Spidey from a phone browser: two floating sticks (each appears under your thumb), buttons for tricks, a speed slider, a big STOP, and the live camera. No app, nothing to install on the phone.
+
+## Controls
+
+- **Left stick (yellow): walk.** Push any way to walk that way: forward, back, sideways, or any diagonal, faster the further you push.
+- **Right stick (orange, over the bottom right of the camera): rotate.** Left/right only. Use it on its own to spin in place, or together with the left stick to walk and turn at the same time.
+- **walk: smooth / classic** switches the walking style:
+  - *smooth* (default) is our own gait, the same one the sim uses (`src/picrawler_app/gait.py`). It can strafe and rotate at once. One foot is up at a time (creep).
+  - *classic* is SunFounder's built-in forward/back/turn moves, as before. They can't strafe, so a sideways push turns. Use it if smooth misbehaves.
+- **speed** is gentle (40) at start. In smooth mode it sets the step rhythm: 20 is 2.6 s per full cycle of all four legs, 100 is 1.0 s.
+- **colours: fixed / raw** swaps red and blue in the camera feed. Fixed is the default because the feed came out blue on the robot.
 
 ## Start it (on the Pi)
 
@@ -28,6 +38,8 @@ Options:
 | `--dry-run` | No servos; a moving test card instead of the camera. Works on any computer. |
 | `--no-camera` | Skip the camera (saves CPU) |
 | `--no-sit` | Don't sit down when the server stops |
+| `--no-swap-rb` | Start with camera colours raw (no red/blue swap) |
+| `--ev 0.5` | Camera brightness in stops, -2 to 2 |
 
 If the `picrawler` library isn't installed, it falls back to dry run on its own and says so.
 
@@ -42,29 +54,31 @@ JJ and Michael can both open it at the same time. Both see the camera and both c
 ## Safety
 
 - **Dead man:** the phone repeats the joystick every 0.15 s. If the Pi hears nothing for 0.7 s (phone locked, Wi-Fi dropped, app switched), Spidey stops walking.
-- **STOP** takes effect after the leg move in progress (moves are played one step at a time, not a whole gait cycle).
+- **STOP**: in smooth mode the robot freezes within 20 ms and puts any lifted foot straight down. In classic mode it takes effect after the leg move in progress.
+- **Smooth mode limits:** every foot target is checked against the leg's reach and SunFounder's servo limits, and no servo is allowed to move faster than 300 degrees a second. Servo angles go through `Picrawler.servo_write_all`, so your calibration offsets are applied.
+- **Getting into smooth mode** from a SunFounder pose (sitting, or SunFounder's stand, which has two feet tucked in) raises the body in place, then moves each foot that is off its spot with a lift, one foot at a time, so no loaded foot gets dragged.
 - The battery voltage is in the top bar; it turns orange under 7.0 V and red under 6.6 V (two 18650 cells).
 - Anyone on the same Wi-Fi who knows the address can drive it. There is no password.
 
 ## Keyboard (laptop)
 
-W A S D or arrows to drive, Space to stop, 1 to 9 for the trick buttons.
+W/S or up/down for forward and back, A/D sideways, Q/E or left/right to rotate, Space to stop, 1 to 9 for the trick buttons.
 
 ## Files
 
 - `server.py` web server (standard library only)
 - `controller.py` the one thread that moves the robot, the stop logic and the button list (`ACTIONS`)
-- `camera.py` shared MJPEG stream: one encoder for all viewers, and only while someone is watching
+- `camera.py` shared MJPEG stream: one encoder for all viewers, and only while someone is watching. It also loosens vilib's 60 fps setting so auto exposure can use up to 1/10 s indoors.
+- `../src/picrawler_app/gait.py` the strafe/rotate gait (`../tests/test_gait.py` checks every stick combination stays reachable and inside the servo limits)
 - `static/index.html` the phone page
 - `../tests/test_remote.py` hardware-free tests (`python3 -m unittest`)
 
 ## What has and hasn't been tested
 
-Tested in the cloud with `--dry-run`: the unit tests, and two emulated phones (portrait and landscape) driving, stopping each other and watching the stream together, plus three simultaneous stream viewers.
+Classic mode, the camera and the multi-phone rules have run on the real robot. Everything else was tested in the cloud with `--dry-run` and the unit tests.
 
-Not tested yet, because the robot isn't built:
+Not tested on the robot yet:
 
-- Real servo moves through SunFounder's `Picrawler` (the gait and trick names come from its `MoveList`).
-- The real camera through `vilib` (we read `Vilib.img` and encode it ourselves rather than using vilib's own port 9000 server).
-- `robot_hat.utils.get_battery_voltage()` and the voltage thresholds.
-- Speed: the slider goes 20 to 100 and is passed straight to SunFounder's `speed`; their keyboard example uses 50 to 90, so very low values may be slow or jerky.
+- Smooth mode. First time: keep a hand near it, start at speed 40, and try each direction slowly. If a leg looks wrong, press STOP and switch to classic.
+- The camera colour swap and exposure change (red/blue swapped in our encoder; exposure through `Vilib.set_controls`).
+- The battery voltage thresholds.
