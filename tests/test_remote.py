@@ -48,9 +48,12 @@ class GaitPick(unittest.TestCase):
 
 
 class ControllerTest(unittest.TestCase):
+    """SunFounder (classic) moves."""
+
     def setUp(self):
         self.bot = RecordingCrawler()
         self.ctl = C.Controller(self.bot, dry_run=True, log=lambda m: None).start()
+        self.ctl.set_mode("classic")
         self.ctl.set_speed(100)
 
     def tearDown(self):
@@ -97,9 +100,78 @@ class ControllerTest(unittest.TestCase):
         self.ctl.set_drive(0, 1, by="JJ", press=True)   # let go and push again
         self.assertTrue(wait_for(lambda: len(self.bot.moves) > n))
 
+    def test_rotate_stick_turns_in_classic(self):
+        self.assertEqual(C.pick_gait(0, 0.2, 0.9), "turn right")
+        self.assertEqual(C.pick_gait(0, 0.9, -0.3), "forward")
+
     def test_bad_action_rejected(self):
         with self.assertRaises(KeyError):
             self.ctl.action("explode")
+
+
+class SmoothGaitTest(unittest.TestCase):
+    """Our strafe/rotate gait writing servos directly."""
+
+    def setUp(self):
+        self.bot = C.FakeCrawler()
+        self.ctl = C.Controller(self.bot, dry_run=True, log=lambda m: None).start()
+        self.ctl.set_speed(100)
+
+    def tearDown(self):
+        self.ctl.shutdown(sit=False)
+
+    def hold(self, x, y, r, seconds):
+        self.ctl.set_drive(x, y, r, by="JJ", press=True)
+        t = time.monotonic()
+        while time.monotonic() - t < seconds:
+            self.ctl.set_drive(x, y, r, by="JJ")
+            time.sleep(0.15)
+
+    def test_defaults(self):
+        self.assertEqual(C.Controller(C.FakeCrawler()).state()["mode"], "smooth")
+        self.assertEqual(C.Controller(C.FakeCrawler()).speed, C.SPEED_DEFAULT)
+
+    def test_strafe_writes_servos_then_settles(self):
+        self.hold(1, 0.3, 0.5, 3.0)
+        self.assertEqual(self.ctl.state()["doing"], "walking")
+        # stood up from sitting with SunFounder do_step, then streams servo writes
+        self.assertGreater(self.bot.steps, 0)
+        self.assertGreater(self.bot.writes, 30)
+        # released: feet step home within about one cycle, then idle
+        self.assertTrue(wait_for(lambda: self.ctl.state()["doing"] == "idle", 3.0))
+        for c in self.bot.current_coord:
+            self.assertAlmostEqual(c[0], 45, delta=1.5)
+            self.assertAlmostEqual(c[1], 45, delta=1.5)
+            self.assertAlmostEqual(c[2], -50, delta=0.5)
+
+    def test_servo_rate_limit(self):
+        seen = []
+        orig = self.bot.servo_write_all
+
+        def rec(a):
+            seen.append(list(a))
+            orig(a)
+        self.bot.servo_write_all = rec
+        self.hold(0, 1, 1, 1.5)
+        for a, b in zip(seen, seen[1:]):
+            self.assertLessEqual(max(abs(p - q) for p, q in zip(a, b)), C.MAX_DPS * C.TICK + 1e-6)
+
+    def test_stop_puts_feet_down(self):
+        self.hold(0, 1, 0, 1.2)
+        self.ctl.stop(by="Michael")
+        self.assertTrue(wait_for(lambda: self.ctl.state()["doing"] == "idle", 1.0))
+        for c in self.bot.current_coord:
+            self.assertAlmostEqual(c[2], -50, delta=0.5)
+        n = self.bot.writes
+        self.ctl.set_drive(0, 1, 0, by="JJ")   # held stick after Stop is ignored
+        time.sleep(0.3)
+        self.assertEqual(self.bot.writes, n)
+
+    def test_mode_switch(self):
+        self.ctl.set_mode("classic")
+        self.assertEqual(self.ctl.state()["mode"], "classic")
+        with self.assertRaises(KeyError):
+            self.ctl.set_mode("sideways")
 
 
 class HttpTest(unittest.TestCase):

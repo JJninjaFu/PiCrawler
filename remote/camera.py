@@ -9,8 +9,9 @@ import time
 
 
 class Camera:
-    def __init__(self, source, fps=15, quality=70, log=print):
+    def __init__(self, source, fps=15, quality=70, swap_rb=False, log=print):
         self.source = source        # callable -> image array (BGR) or None
+        self.swap_rb = swap_rb      # True if the source hands us RGB (blue faces, orange sky)
         self.fps = fps
         self.quality = quality
         self.log = log
@@ -30,6 +31,8 @@ class Camera:
                 try:
                     img = self.source()
                     if img is not None:
+                        if self.swap_rb:
+                            img = img[:, :, ::-1]
                         ok, buf = cv2.imencode(".jpg", img, params)
                         if ok:
                             with self.cond:
@@ -59,7 +62,23 @@ class Camera:
                 self.viewers -= 1
 
 
-def vilib_source(size=(640, 480), log=print):
+def tune_exposure(Vilib, ev=0.5, log=print):
+    """vilib asks for 60 fps, which caps exposure at 1/60 s and makes indoor
+    video dark. Let auto exposure go down to 10 fps when it needs light, keep
+    auto white balance on, and brighten a little (ev, in stops)."""
+    try:
+        Vilib.set_controls({
+            "AeEnable": True,
+            "AwbEnable": True,
+            "FrameDurationLimits": (33333, 100000),
+            "ExposureValue": float(ev),
+        })
+        log(f"camera: auto exposure up to 1/10 s, EV {ev:+.1f}")
+    except Exception as e:
+        log(f"camera: could not set exposure controls ({e})")
+
+
+def vilib_source(size=(640, 480), ev=0.5, log=print):
     """Start the Pi camera through SunFounder's vilib and return a frame getter."""
     from vilib import Vilib
     # camera_start() waits forever if the camera is missing (its thread exits),
@@ -71,6 +90,7 @@ def vilib_source(size=(640, 480), log=print):
             raise RuntimeError("camera did not start (check the ribbon cable, try rpicam-hello)")
         time.sleep(0.1)
     log("camera: vilib started")
+    tune_exposure(Vilib, ev, log)
 
     def get():
         img = Vilib.img

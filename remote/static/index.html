@@ -31,20 +31,33 @@ h1{margin:0;font-size:22px;letter-spacing:.04em;text-transform:uppercase;color:v
 #camMsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;
   color:var(--dim);font:14px var(--mono)}
 #doing{position:absolute;left:10px;bottom:10px;font:13px var(--mono);background:rgba(0,0,0,.6);padding:4px 8px;border-radius:4px}
-#who{position:absolute;right:10px;bottom:10px;font:13px var(--mono);background:rgba(0,0,0,.6);padding:4px 8px;border-radius:4px;max-width:60%}
+#who{position:absolute;right:10px;top:10px;font:13px var(--mono);background:rgba(0,0,0,.6);padding:4px 8px;border-radius:4px;max-width:60%}
 #ctl{display:grid;grid-template-columns:minmax(170px,1fr) minmax(0,1.15fr);gap:12px;padding:12px;background:var(--panel)}
 /* Floating stick: the base jumps to wherever the thumb lands inside the zone */
 #zone{position:relative;min-height:190px;touch-action:none;border-radius:12px;
   background:repeating-linear-gradient(135deg,transparent 0 14px,rgba(255,255,255,.025) 14px 28px)}
 #zoneHint{position:absolute;left:0;right:0;bottom:4px;text-align:center;font:11px var(--mono);color:var(--dim);pointer-events:none}
 #stick{position:absolute;left:50%;top:50%;width:150px;height:150px;margin:-75px 0 0 -75px;border-radius:50%;pointer-events:none;background:radial-gradient(circle,var(--panel2) 0 55%,#202326 56%);
-  border:3px solid var(--line);position:relative;touch-action:none}
+  border:3px solid var(--line);touch-action:none}
 #stick::before,#stick::after{content:"";position:absolute;background:var(--line)}
 #stick::before{left:50%;top:12px;bottom:12px;width:2px;margin-left:-1px}
 #stick::after{top:50%;left:12px;right:12px;height:2px;margin-top:-1px}
 #knob{position:absolute;left:50%;top:50%;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;
   background:var(--yellow);box-shadow:0 3px 0 #a67c00,0 6px 14px rgba(0,0,0,.5);z-index:1}
 #stick.on{border-color:var(--yellow)}
+/* Rotate stick: floats over the bottom right of the camera, left/right only */
+#rzone{position:absolute;right:0;bottom:0;width:min(60%,340px);height:min(60%,190px);touch-action:none;z-index:2}
+#rstick{position:absolute;left:50%;top:50%;width:150px;height:64px;margin:-32px 0 0 -75px;border-radius:32px;pointer-events:none;
+  background:rgba(38,41,44,.55);border:3px solid rgba(255,255,255,.18)}
+#rstick::before{content:"\21BA";position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--dim);font:20px var(--mono)}
+#rstick::after{content:"\21BB";position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--dim);font:20px var(--mono)}
+#rknob{position:absolute;left:50%;top:50%;width:52px;height:52px;margin:-26px 0 0 -26px;border-radius:50%;
+  background:var(--orange);box-shadow:0 3px 0 #a3420c,0 6px 14px rgba(0,0,0,.5)}
+#rstick.on{border-color:var(--orange);background:rgba(38,41,44,.8)}
+#rhint{position:absolute;right:12px;bottom:6px;font:11px var(--mono);color:var(--dim);pointer-events:none;text-shadow:0 1px 2px #000}
+.toggles{display:flex;gap:6px}
+.toggles button{flex:1;height:32px;border:0;border-radius:6px;background:var(--panel2);color:var(--dim);font:12px var(--mono)}
+.toggles button b{color:var(--yellow);font-weight:600}
 #right{display:flex;flex-direction:column;gap:10px;min-width:0}
 #stop{height:64px;border:0;border-radius:10px;background:var(--red);color:#fff;font:800 28px var(--font);
   letter-spacing:.1em;box-shadow:0 4px 0 #8c1f17}
@@ -92,13 +105,15 @@ h1{margin:0;font-size:22px;letter-spacing:.04em;text-transform:uppercase;color:v
   <div id="camMsg">Connecting to the camera...</div>
   <div id="doing">idle</div>
   <div id="who" hidden></div>
+  <div id="rzone"><div id="rstick"><div id="rknob"></div></div><div id="rhint">rotate</div></div>
 </div>
 <div id="ctl">
-  <div id="zone"><div id="stick"><div id="knob"></div></div><div id="zoneHint">drag here to drive</div></div>
+  <div id="zone"><div id="stick"><div id="knob"></div></div><div id="zoneHint">drag here to walk</div></div>
   <div id="right">
     <button id="stop">STOP</button>
     <div id="acts"></div>
-    <label class="speed">speed <input id="speed" type="range" min="20" max="100" step="5" value="70"><span id="speedV">70</span></label>
+    <label class="speed">speed <input id="speed" type="range" min="20" max="100" step="5" value="40"><span id="speedV">40</span></label>
+    <div class="toggles"><button id="modeBtn">walk: <b>smooth</b></button><button id="colBtn">colours: <b>fixed</b></button></div>
   </div>
 </div>
 <div id="hello" hidden>
@@ -152,7 +167,7 @@ if (!myName) askName();
 $('phones').addEventListener('click', askName);
 
 // ---- stop / actions / speed ----
-function stop() { stick.release(false); post('/api/stop'); }
+function stop() { drive.releaseAll(false); post('/api/stop'); }
 $('stop').addEventListener('pointerdown', e => { e.preventDefault(); stop(); });
 let speedT = 0;
 $('speed').addEventListener('input', e => {
@@ -166,65 +181,86 @@ function buildActions(list) {
   for (const [key, label] of list) {
     const b = document.createElement('button');
     b.textContent = label; b.dataset.k = key;
-    b.addEventListener('pointerdown', e => { e.preventDefault(); stick.release(false); post('/api/action', {action:key}); });
+    b.addEventListener('pointerdown', e => { e.preventDefault(); drive.releaseAll(false); post('/api/action', {action:key}); });
     box.appendChild(b);
   }
 }
 
-// ---- joystick ----
-const stick = (() => {
-  const zone = $('zone'), el = $('stick'), knob = $('knob');
-  let pid = null, x = 0, y = 0, timer = 0, cx = 0, cy = 0;
-  function send(press) { post('/api/drive', press ? {x, y, press: true} : {x, y}); }
-  function rest() { el.style.left = el.style.top = ''; }
-  function place(e) {           // put the base under the thumb, kept inside the zone
-    const z = zone.getBoundingClientRect(), R = el.offsetWidth / 2;
-    const px = Math.min(Math.max(e.clientX - z.left, R), Math.max(R, z.width - R));
-    const py = Math.min(Math.max(e.clientY - z.top, R), Math.max(R, z.height - R));
-    el.style.left = px + 'px'; el.style.top = py + 'px';
-    cx = z.left + px; cy = z.top + py;
-  }
-  function move(e) {
-    const R = el.offsetWidth / 2;
-    let dx = (e.clientX - cx) / (R * 0.75), dy = -(e.clientY - cy) / (R * 0.75);
-    const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
-    x = +dx.toFixed(2); y = +dy.toFixed(2);
-    knob.style.transform = `translate(${dx * R * 0.6}px, ${-dy * R * 0.6}px)`;
-  }
-  zone.addEventListener('pointerdown', e => {
-    e.preventDefault(); pid = e.pointerId; zone.setPointerCapture(pid); el.classList.add('on');
-    place(e); move(e); send(true); clearInterval(timer); timer = setInterval(send, 150);
-  });
-  zone.addEventListener('pointermove', e => { if (e.pointerId === pid) move(e); });
-  const up = e => { if (e.pointerId === pid) release(true); };
-  zone.addEventListener('pointerup', up); zone.addEventListener('pointercancel', up);
-  function release(tell) {
-    const was = pid !== null || x || y;
-    pid = null; x = y = 0; clearInterval(timer);
-    el.classList.remove('on'); knob.style.transform = ''; rest();
-    if (tell && was) send();
-  }
-  function setXY(nx, ny) {     // keyboard
-    x = nx; y = ny;
-    knob.style.transform = `translate(${nx * 45}px, ${-ny * 45}px)`;
+// ---- sticks ----
+// Left: walk in any direction (x strafe, y forward). Right: rotate (r, left/right only).
+// Both float: the base jumps to wherever the thumb lands in its zone.
+const drive = (() => {
+  const v = {x: 0, y: 0, r: 0};
+  let timer = 0;
+  const sticks = [];
+  function send(press) { post('/api/drive', press ? {...v, press: true} : {...v}); }
+  function changed(press) {
+    const any = sticks.some(s => s.held()) || v.x || v.y || v.r;
     clearInterval(timer);
-    if (x || y) { send(true); timer = setInterval(send, 150); } else send();
+    if (any) { send(press); timer = setInterval(() => send(false), 150); }
+    else send(false);
   }
-  return {release, setXY, held: () => pid !== null || !!(x || y)};
+  function makeStick(zone, el, knob, horizontal, set) {
+    let pid = null, cx = 0, cy = 0;
+    function place(e) {
+      const z = zone.getBoundingClientRect(), RX = el.offsetWidth / 2, RY = el.offsetHeight / 2;
+      const px = Math.min(Math.max(e.clientX - z.left, RX), Math.max(RX, z.width - RX));
+      const py = Math.min(Math.max(e.clientY - z.top, RY), Math.max(RY, z.height - RY));
+      el.style.left = px + 'px'; el.style.top = py + 'px';
+      cx = z.left + px; cy = z.top + py;
+    }
+    function move(e) {
+      const R = el.offsetWidth / 2 * 0.75;
+      let dx = (e.clientX - cx) / R, dy = horizontal ? 0 : -(e.clientY - cy) / R;
+      const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
+      set(+dx.toFixed(2), +dy.toFixed(2));
+      knob.style.transform = `translate(${dx * R * 0.8}px, ${-dy * R * 0.8}px)`;
+    }
+    zone.addEventListener('pointerdown', e => {
+      e.preventDefault(); pid = e.pointerId; try { zone.setPointerCapture(pid); } catch (_) {} el.classList.add('on');
+      place(e); move(e); changed(true);
+    });
+    zone.addEventListener('pointermove', e => { if (e.pointerId === pid) move(e); });
+    const up = e => { if (e.pointerId === pid) { release(); changed(false); } };
+    zone.addEventListener('pointerup', up); zone.addEventListener('pointercancel', up);
+    function release() {
+      pid = null; set(0, 0);
+      el.classList.remove('on'); knob.style.transform = ''; el.style.left = el.style.top = '';
+    }
+    const st = {release, held: () => pid !== null, knob};
+    sticks.push(st);
+    return st;
+  }
+  const walk = makeStick($('zone'), $('stick'), $('knob'), false, (x, y) => { v.x = x; v.y = y; });
+  const turn = makeStick($('rzone'), $('rstick'), $('rknob'), true, x => { v.r = x; });
+  function releaseAll(tell) {
+    const was = v.x || v.y || v.r || sticks.some(s => s.held());
+    sticks.forEach(s => s.release());
+    clearInterval(timer);
+    if (tell && was) send(false);
+  }
+  function setKeys(x, y, r) {     // keyboard
+    const fresh = !(v.x || v.y || v.r) && (x || y || r);
+    v.x = x; v.y = y; v.r = r;
+    walk.knob.style.transform = `translate(${x * 45}px, ${-y * 45}px)`;
+    turn.knob.style.transform = `translate(${r * 45}px, 0)`;
+    changed(fresh);
+  }
+  return {releaseAll, setKeys, held: () => sticks.some(s => s.held()) || !!(v.x || v.y || v.r)};
 })();
 
-// keyboard for laptops: WASD / arrows drive, space stops, 1-9 actions
+// keyboard for laptops: W/S forward and back, A/D sideways, Q/E or arrows rotate,
+// space stops, 1-9 tricks
 const held = new Set();
 function keyDrive() {
-  const y = (held.has('w') ? 1 : 0) - (held.has('s') ? 1 : 0);
-  const x = (held.has('d') ? 1 : 0) - (held.has('a') ? 1 : 0);
-  stick.setXY(x, y);
+  const h = k => held.has(k) ? 1 : 0;
+  drive.setKeys(h('d') - h('a'), h('w') - h('s'), h('e') - h('q'));
 }
-const keyMap = {arrowup:'w', arrowdown:'s', arrowleft:'a', arrowright:'d'};
+const keyMap = {arrowup:'w', arrowdown:'s', arrowleft:'q', arrowright:'e'};
 addEventListener('keydown', e => {
   if (!$('hello').hidden || e.repeat) return;
   const k = keyMap[e.key.toLowerCase()] || e.key.toLowerCase();
-  if ('wasd'.includes(k) && k.length === 1) { held.add(k); keyDrive(); e.preventDefault(); }
+  if (k.length === 1 && 'wasdqe'.includes(k)) { held.add(k); keyDrive(); e.preventDefault(); }
   else if (k === ' ') { held.clear(); stop(); e.preventDefault(); }
   else if (/^[1-9]$/.test(k)) { const b = $('acts').children[+k - 1]; if (b) b.dispatchEvent(new PointerEvent('pointerdown')); }
 });
@@ -233,8 +269,16 @@ addEventListener('keyup', e => {
   if (held.delete(k)) keyDrive();
 });
 // leaving the page while driving stops the robot (it would stop anyway after 0.7 s)
-document.addEventListener('visibilitychange', () => { if (document.hidden) { held.clear(); stick.release(true); } });
-addEventListener('blur', () => { if (held.size) { held.clear(); stick.release(true); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { held.clear(); drive.releaseAll(true); } });
+addEventListener('blur', () => { if (held.size) { held.clear(); drive.releaseAll(true); } });
+
+// walk style and camera colour toggles
+$('modeBtn').addEventListener('click', () => {
+  if (lastState) post('/api/mode', {mode: lastState.mode === 'smooth' ? 'classic' : 'smooth'});
+});
+$('colBtn').addEventListener('click', () => {
+  if (lastState) post('/api/camera', {swap_rb: !lastState.swap_rb});
+});
 
 // ---- status ----
 function setNet(ok) {
@@ -251,7 +295,7 @@ function show(s) {
   buildActions(s.actions || []);
   $('mode').hidden = !s.dry_run;
   $('doing').textContent = s.error ? 'servo error: ' + s.error
-    : (s.latched && stick.held() && s.doing === 'idle') ? 'stopped by ' + s.last_by + ', let go and push again'
+    : (s.latched && drive.held() && s.doing === 'idle') ? 'stopped by ' + s.last_by + ', let go and push again'
     : label(s.doing);
   $('doing').style.color = s.error ? 'var(--orange)' : (s.doing === 'idle' ? '' : 'var(--yellow)');
   const p = s.phones || [];
@@ -268,6 +312,9 @@ function show(s) {
   const sp = $('speed');
   if (document.activeElement !== sp && +sp.value !== s.speed) { sp.value = s.speed; $('speedV').textContent = s.speed; }
   for (const b of $('acts').children) b.classList.toggle('hot', s.doing.replace(/ /g, '_') === b.dataset.k);
+  $('modeBtn').innerHTML = 'walk: <b>' + (s.mode || 'smooth') + '</b>';
+  $('colBtn').hidden = !s.camera;
+  $('colBtn').innerHTML = 'colours: <b>' + (s.swap_rb ? 'fixed' : 'raw') + '</b>';
   camera(s);
 }
 let camOn = false;
