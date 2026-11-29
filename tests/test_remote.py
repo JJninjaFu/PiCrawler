@@ -138,9 +138,9 @@ class SmoothGaitTest(unittest.TestCase):
         self.assertGreater(self.bot.steps, 0)
         self.assertGreater(self.bot.writes, 30)
         # released: feet step home within about one cycle, then idle
-        self.assertTrue(wait_for(lambda: self.ctl.state()["doing"] == "idle", 3.0))
+        self.assertTrue(wait_for(lambda: self.ctl.state()["doing"] == "idle", 5.0))
         for c in self.bot.current_coord:
-            self.assertAlmostEqual(c[0], 45, delta=1.5)
+            self.assertAlmostEqual(c[0], 60, delta=1.5)
             self.assertAlmostEqual(c[1], 45, delta=1.5)
             self.assertAlmostEqual(c[2], -50, delta=0.5)
 

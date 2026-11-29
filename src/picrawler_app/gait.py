@@ -32,22 +32,45 @@ from .leg import SERVO_LIMITS, Unreachable, ik, to_servo
 LEGS = (("RF", 1, 1), ("LF", -1, 1), ("LR", -1, -1), ("RR", 1, -1))
 HALF_SIDE = 38.5      # hip axes sit on a 77 mm square (SunFounder LENGTH_SIDE)
 
+def _offsets(duty, mids):
+    """Phase offsets that put each leg's swing midpoint at mids[i] (cycle fraction)."""
+    return tuple((duty + (1 - duty) / 2 - m) % 1 for m in mids)
+
+
+# mid: where in the cycle each leg (RF, LF, LR, RR) is halfway through its swing.
+# sway: (side, fore/aft) body lean in mm, see Gait.sway_at.
 GAITS = {
-    # phase offsets per leg; swings in order RF, LR, LF, RR (one foot up at a time)
-    "creep": {"duty": 0.75, "off": (0.75, 0.25, 0.5, 0.0)},
-    # diagonal pairs (faster, two feet up at a time)
-    "trot": {"duty": 0.5, "off": (0.5, 0.0, 0.5, 0.0)},
+    # One foot up at a time: right rear, right front, then left rear, left front.
+    # While the right legs step the body leans left, and the other way round,
+    # so its weight sits inside the triangle of the three feet on the ground.
+    # Going from the right pair to the left pair the weight has to cross the
+    # middle, which is only safe with all four feet down, so those two gaps
+    # (0.275..0.425 and 0.775..0.925 of the cycle) are long and the lean moves
+    # slowly through them instead of lurching.
+    "creep": {"duty": 0.85, "mid": (0.2, 0.7, 0.5, 0.0), "sway": (28.0, 12.0)},
+    # diagonal pairs (faster, two feet up at a time, no sway). Not used by the
+    # remote yet: the long strides are only checked for creep.
+    "trot": {"duty": 0.5, "mid": (0.75, 0.25, 0.75, 0.25), "sway": None},
 }
+for _g in GAITS.values():
+    _g["off"] = _offsets(_g["duty"], _g["mid"])
 
 
 @dataclass
 class Settings:
     height: float = 50.0    # hip axis above the ground (SunFounder Z_DEFAULT)
-    spread: float = 45.0    # home foot at (spread, spread) in each leg frame
-    stride: float = 40.0    # stride length at full stick
+    spread: float = 45.0    # home foot at (spread + out, spread) in each leg frame
+    out: float = 15.0       # extra sideways reach of the home foot: a wider, steadier
+                            # stance than SunFounder's (45, 45), and room for the sway
+    stride: float = 70.0    # stride length at full stick, walking forward
+    stride_back: float = 60.0  # stride length at full stick, walking backward
+    stride_side: float = 40.0  # stride length at full stick, walking sideways
+    # (the strides are as long as the leg reach and servo limits allow with the
+    # sway on; tests/test_gait.py checks every stick combination)
     turn_deg: float = 16.0  # body turn per stance at full stick
     lift: float = 20.0      # foot lift during swing
     cycle: float = 2.0      # seconds per gait cycle
+    sway_in: float = 0.6    # seconds to lean into / out of the sway when starting / stopping
 
 
 def _rot(a, x, y):
@@ -68,7 +91,7 @@ class Gait:
     def home_body(self, i):
         _, sx, sy = LEGS[i]
         mx, my = self.mount[i]
-        return mx + sx * self.s.spread, my + sy * self.s.spread
+        return mx + sx * (self.s.spread + self.s.out), my + sy * self.s.spread
 
     def _to_world(self, px, py, bx=None, by=None, yaw=None):
         bx = self.x if bx is None else bx
@@ -85,23 +108,46 @@ class Gait:
         """Body at the origin, every foot on the ground at home."""
         self.x = self.y = self.yaw = 0.0
         self.phase = 0.0
-        self.idle = 0.0
+        self.idle = math.inf        # standing still: the first command leans in before stepping
         self.feet = [[*self._to_world(*self.home_body(i)), 0.0] for i in range(4)]
         self.swing = [False] * 4
         self.start = [f[:] for f in self.feet]
+        self.ramp = 0.0             # 0..1 how much of the sway is in use
+        self.holding = False        # leaning in before the first step
 
     @property
     def settled(self):
-        """True when no foot is in the air and the command has been zero a whole cycle."""
-        return self.idle > self.s.cycle and not any(self.swing)
+        """True when no foot is in the air, the body is centred again and the
+        command has been zero for a whole cycle."""
+        return self.idle > self.s.cycle and not any(self.swing) and self.ramp <= 0.0
+
+    def sway_at(self, phase):
+        """Body lean (body frame, mm) for this point in the creep cycle, full strength.
+
+        Side to side it is one smooth wave per cycle: furthest left (away from
+        the right legs) halfway between the RR and RF swings, furthest right
+        between LR and LF. Fore and aft it is two waves per cycle: forward
+        while a rear foot is up, back while a front foot is up."""
+        sw = GAITS[self.kind]["sway"]
+        if not sw:
+            return 0.0, 0.0
+        side, fore = sw
+        t = 2 * math.pi * phase
+        return -side * math.cos(t - 2 * math.pi * 0.1), fore * math.cos(2 * t)
+
+    def sway(self):
+        sx, sy = self.sway_at(self.phase)
+        return sx * self.ramp, sy * self.ramp
 
     def speeds(self, fwd, strafe, turn):
         g = GAITS[self.kind]
         t_st = g["duty"] * self.s.cycle
-        m = math.sqrt(fwd * fwd + strafe * strafe + turn * turn)
+        # Share one "full stick" between the three: walking diagonally or
+        # walking while turning makes each part smaller, so feet stay in reach.
+        m = abs(fwd) + abs(strafe) + abs(turn)
         k = 1 / m if m > 1 else 1
-        vx = strafe * k * self.s.stride / t_st
-        vy = fwd * k * self.s.stride / t_st
+        vx = strafe * k * self.s.stride_side / t_st
+        vy = fwd * k * (self.s.stride if fwd >= 0 else self.s.stride_back) / t_st
         w = -turn * k * math.radians(self.s.turn_deg) / t_st   # turn > 0 is clockwise (right)
         return vx, vy, w, t_st
 
@@ -111,12 +157,25 @@ class Gait:
         g = GAITS[self.kind]
         vx, vy, w, t_st = self.speeds(fwd, strafe, turn)
         moving = math.sqrt(fwd * fwd + strafe * strafe + turn * turn) > 0.05
+        lean = dt / self.s.sway_in if g["sway"] else 1.0
         if moving and self.settled:
-            # restart so a foot is exactly at the start of its swing (no mid-swing jump)
-            self.phase = (g["duty"] - g["off"][0]) % 1
+            # Start in an all-feet-down gap just before the first swing, then
+            # lean into the sway before lifting anything.
+            first = min(range(4), key=lambda i: g["mid"][i])
+            self.phase = (g["mid"][first] - (1 - g["duty"]) / 2 - 0.005) % 1
+            self.holding = bool(g["sway"])
         self.idle = 0.0 if moving else self.idle + dt
-        if self.settled:            # keep stepping one cycle after release so feet settle home
+        if self.holding:
+            self.ramp = min(1.0, self.ramp + lean)
+            self.holding = moving and self.ramp < 1.0
             return self.leg_coords()
+        if self.idle > self.s.cycle and not any(self.swing):
+            self.ramp = max(0.0, self.ramp - lean)     # all feet home: lean back to centre
+            if self.ramp <= 0.0:
+                self.recentre()
+            return self.leg_coords()
+        if moving:
+            self.ramp = min(1.0, self.ramp + lean)
         self.phase = (self.phase + dt / self.s.cycle) % 1
         self.yaw += w * dt
         dx, dy = _rot(self.yaw, vx * dt, vy * dt)
@@ -144,10 +203,10 @@ class Gait:
             tx, ty = self._to_world(hx + vx * half, hy + vy * half, self.x + ox, self.y + oy, yaw_t)
             e = sw * sw * (3 - 2 * sw)
             a = self.start[i]
+            # Lift and land with zero vertical speed (16 u^2 (1-u)^2 peaks at
+            # 1 halfway), so the foot never snaps off or slaps down.
             self.feet[i] = [a[0] + (tx - a[0]) * e, a[1] + (ty - a[1]) * e,
-                            self.s.lift * math.sin(math.pi * min(1.0, sw * 1.15))]
-        if self.settled:
-            self.recentre()
+                            self.s.lift * 16 * sw * sw * (1 - sw) * (1 - sw)]
         return self.leg_coords()
 
     def recentre(self):
@@ -160,14 +219,21 @@ class Gait:
     def leg_coords(self):
         """Foot targets in each leg's frame: [[x, y, z]] * 4, SunFounder order."""
         out = []
+        swx, swy = self.sway()
         for i, (_, sx, sy) in enumerate(LEGS):
             bx, by = self._to_body(self.feet[i][0], self.feet[i][1])
+            bx, by = bx - swx, by - swy        # body leaned by the sway
             mx, my = self.mount[i]
             out.append([sx * (bx - mx), sy * (by - my), self.feet[i][2] - self.s.height])
         return out
 
+    def cog_world(self):
+        """Where the body centre (roughly the centre of mass) is, in the world frame."""
+        swx, swy = self.sway()
+        return self._to_world(swx, swy)
+
     def home_coords(self):
-        return [[self.s.spread, self.s.spread, -self.s.height] for _ in range(4)]
+        return [[self.s.spread + self.s.out, self.s.spread, -self.s.height] for _ in range(4)]
 
 
 # ---- servos ---------------------------------------------------------------
