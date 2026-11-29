@@ -22,6 +22,9 @@ import time
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
 from picrawler_app.gait import Gait, Settings, servo_list  # noqa: E402
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tricks  # noqa: E402  our own dances (remote/tricks.py)
+
 # Buttons on the phone. name -> (label, SunFounder MoveList name)
 ACTIONS = {
     "stand": ("Stand", "stand"),
@@ -34,6 +37,7 @@ ACTIONS = {
     "look_up": ("Look up", "look up"),
     "look_down": ("Look down", "look down"),
 }
+ACTIONS.update(tricks.ACTIONS)   # Groove, Twist, Hula, ... (src/picrawler_app/moves.py)
 
 GAITS = ("forward", "backward", "turn left", "turn right")
 
@@ -250,6 +254,8 @@ class Controller:
             try:
                 if move == "smooth":
                     self._walk(gen)
+                elif tricks.is_trick(move):
+                    tricks.play(self, move, gen)
                 else:
                     self._play(move, speed, gen)
                 self.error = None
