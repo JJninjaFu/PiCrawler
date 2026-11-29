@@ -55,6 +55,17 @@ h1{margin:0;font-size:22px;letter-spacing:.04em;text-transform:uppercase;color:v
   background:var(--orange);box-shadow:0 3px 0 #a3420c,0 6px 14px rgba(0,0,0,.5)}
 #rstick.on{border-color:var(--orange);background:rgba(38,41,44,.8)}
 #rhint{position:absolute;right:12px;bottom:6px;font:11px var(--mono);color:var(--dim);pointer-events:none;text-shadow:0 1px 2px #000}
+#talk{height:44px;border:0;border-radius:8px;background:var(--panel2);color:var(--text);font:700 17px var(--font);
+  letter-spacing:.04em;box-shadow:0 3px 0 #15171a;touch-action:none}
+#talk.on{background:var(--green);color:#111}
+#talk.busy{opacity:.5}
+#talkInd{position:absolute;left:50%;top:10px;transform:translateX(-50%);font:13px var(--mono);background:var(--green);color:#111;
+  padding:4px 10px;border-radius:12px;z-index:3}
+#talkHelp{position:fixed;inset:0;background:rgba(10,11,12,.92);display:flex;align-items:center;justify-content:center;z-index:11;padding:16px}
+#talkHelp div{background:var(--panel);border-top:4px solid var(--green);border-radius:8px;padding:18px;width:min(380px,100%);font:14px/1.45 var(--mono);color:var(--dim)}
+#talkHelp b{color:var(--text)}
+#talkHelp a{display:block;margin:12px 0;padding:12px;border-radius:8px;background:var(--green);color:#111;text-align:center;font:800 18px var(--font);text-decoration:none}
+#talkHelp button{width:100%;height:40px;border:0;border-radius:8px;background:var(--panel2);color:var(--text);font:700 16px var(--font)}
 .toggles{display:flex;gap:6px}
 .toggles button{flex:1;height:32px;border:0;border-radius:6px;background:var(--panel2);color:var(--dim);font:12px var(--mono)}
 .toggles button b{color:var(--yellow);font-weight:600}
@@ -67,7 +78,7 @@ h1{margin:0;font-size:22px;letter-spacing:.04em;text-transform:uppercase;color:v
   letter-spacing:.03em;box-shadow:0 3px 0 #15171a}
 #acts button:active,#acts button.hot{background:var(--orange);color:#111}
 .speed{display:flex;align-items:center;gap:8px;font:13px var(--mono);color:var(--dim)}
-.speed input{flex:1;accent-color:var(--yellow);height:28px}
+.speed input{flex:1;min-width:0;accent-color:var(--yellow);height:28px}
 #speedV{color:var(--yellow);min-width:2.5em;text-align:right}
 #hello{position:fixed;inset:0;background:rgba(10,11,12,.92);display:flex;align-items:center;justify-content:center;z-index:10;padding:16px}
 #hello form{background:var(--panel);border-top:4px solid var(--yellow);border-radius:8px;padding:20px;width:min(340px,100%)}
@@ -105,6 +116,7 @@ h1{margin:0;font-size:22px;letter-spacing:.04em;text-transform:uppercase;color:v
   <div id="camMsg">Connecting to the camera...</div>
   <div id="doing">idle</div>
   <div id="who" hidden></div>
+  <div id="talkInd" hidden></div>
   <div id="rzone"><div id="rstick"><div id="rknob"></div></div><div id="rhint">rotate</div></div>
 </div>
 <div id="ctl">
@@ -114,8 +126,17 @@ h1{margin:0;font-size:22px;letter-spacing:.04em;text-transform:uppercase;color:v
     <div id="acts"></div>
     <label class="speed">speed <input id="speed" type="range" min="20" max="100" step="5" value="40"><span id="speedV">40</span></label>
     <div class="toggles"><button id="modeBtn">walk: <b>smooth</b></button><button id="colBtn">colours: <b>fixed</b></button></div>
+    <button id="talk" hidden>🎤 hold to talk</button>
   </div>
 </div>
+<div id="talkHelp" hidden><div>
+  <b>Talking needs the secure page.</b> Phones only let a web page use the mic over https.
+  <a id="talkLink" href="#">Open the secure page</a>
+  The first time, your phone warns that the connection isn't private (the robot signs its own certificate).
+  On iPhone tap <b>Show Details</b>, then <b>visit this website</b>. On Android tap <b>Advanced</b>, then <b>Proceed</b>.
+  You only do this once per phone.
+  <p><button id="talkHelpClose">Close</button></p>
+</div></div>
 <div id="hello" hidden>
   <form>
     <h2>Who's driving?</h2>
@@ -280,6 +301,76 @@ $('colBtn').addEventListener('click', () => {
   if (lastState) post('/api/camera', {swap_rb: !lastState.swap_rb});
 });
 
+// ---- talk: hold the button, phone mic -> robot speaker ----
+const talk = (() => {
+  const btn = $('talk');
+  const RATE = 16000;
+  let stream = null, ctx = null, node = null, src = null, on = false, starting = false, q = Promise.resolve();
+  function send(path, body) {
+    return fetch(path, {method: 'POST', body: body || new Uint8Array(0),
+      headers: {'X-Id': myId, 'X-Name': myName || 'Phone', 'Content-Type': 'application/octet-stream'}});
+  }
+  function toPcm(f32, inRate) {     // downsample (box average) to 16 kHz, float -> int16
+    const ratio = inRate / RATE, n = Math.floor(f32.length / ratio), out = new Int16Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(i * ratio), b = Math.min(f32.length, Math.floor((i + 1) * ratio));
+      let sum = 0; for (let j = a; j < b; j++) sum += f32[j];
+      const v = Math.max(-1, Math.min(1, sum / Math.max(1, b - a)));
+      out[i] = v < 0 ? v * 0x8000 : v * 0x7fff;
+    }
+    return out;
+  }
+  async function start() {
+    if (on || starting) return;
+    if (!window.isSecureContext || !navigator.mediaDevices) { help(); return; }
+    starting = true;
+    try {
+      ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+      await ctx.resume();
+      if (!stream) stream = await navigator.mediaDevices.getUserMedia(
+        {audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1}});
+      const r = await send('/api/talk/start');
+      if (r.status === 409) { const j = await r.json(); flash(j.talking + ' is talking'); return; }
+      if (!r.ok) { flash('speaker not available'); return; }
+      src = ctx.createMediaStreamSource(stream);
+      node = ctx.createScriptProcessor(4096, 1, 1);
+      node.onaudioprocess = e => {
+        if (!on) return;
+        const pcm = toPcm(e.inputBuffer.getChannelData(0), ctx.sampleRate);
+        q = q.then(() => send('/api/talk', pcm.buffer).then(r => { if (r.status === 409) stop(); }).catch(() => {}));
+      };
+      src.connect(node); node.connect(ctx.destination);
+      on = true; btn.classList.add('on'); btn.textContent = '🎤 talking... let go to stop';
+    } catch (e) {
+      flash(e && e.name === 'NotAllowedError' ? 'mic blocked: allow it in the browser settings' : 'mic error: ' + e);
+    } finally { starting = false; }
+  }
+  function stop() {
+    const was = on;
+    on = false; btn.classList.remove('on'); btn.textContent = '🎤 hold to talk';
+    try { if (src) src.disconnect(); if (node) node.disconnect(); } catch (_) {}
+    src = node = null;
+    if (was) q = q.then(() => send('/api/talk/stop')).catch(() => {});
+  }
+  function release() {           // drop the mic when the page is hidden
+    stop();
+    if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  }
+  function flash(msg) { btn.textContent = msg; setTimeout(() => { if (!on) btn.textContent = '🎤 hold to talk'; }, 2500); }
+  function help() {
+    const st = lastState || {};
+    $('talkLink').href = 'https://' + location.hostname + ':' + (st.https_port || 8443) + '/';
+    $('talkHelp').hidden = false;
+  }
+  btn.addEventListener('pointerdown', e => { e.preventDefault(); start(); });
+  btn.addEventListener('pointerup', stop);
+  btn.addEventListener('pointercancel', stop);
+  btn.addEventListener('pointerleave', () => { if (on) stop(); });
+  $('talkHelpClose').addEventListener('click', () => { $('talkHelp').hidden = true; });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
+  return {stop};
+})();
+
 // ---- status ----
 function setNet(ok) {
   failCount = ok ? 0 : failCount + 1;
@@ -312,6 +403,10 @@ function show(s) {
   const sp = $('speed');
   if (document.activeElement !== sp && +sp.value !== s.speed) { sp.value = s.speed; $('speedV').textContent = s.speed; }
   for (const b of $('acts').children) b.classList.toggle('hot', s.doing.replace(/ /g, '_') === b.dataset.k);
+  $('talk').hidden = !s.can_talk;
+  $('talk').classList.toggle('busy', !!s.talking && !$('talk').classList.contains('on'));
+  $('talkInd').hidden = !s.talking;
+  if (s.talking) $('talkInd').textContent = '🎤 ' + s.talking + ' is talking';
   $('modeBtn').innerHTML = 'walk: <b>' + (s.mode || 'smooth') + '</b>';
   $('colBtn').hidden = !s.camera;
   $('colBtn').innerHTML = 'colours: <b>' + (s.swap_rb ? 'fixed' : 'raw') + '</b>';
