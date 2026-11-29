@@ -131,6 +131,16 @@ class SmoothGaitTest(unittest.TestCase):
         self.assertEqual(C.Controller(C.FakeCrawler()).state()["mode"], "smooth")
         self.assertEqual(C.Controller(C.FakeCrawler()).speed, C.SPEED_DEFAULT)
 
+    def test_fast_mode_trots_then_settles(self):
+        self.ctl.set_mode("fast", by="JJ")
+        self.assertEqual(self.ctl.state()["mode"], "fast")
+        self.hold(0, 0, 1, 3.0)
+        self.assertEqual(self.ctl.state()["doing"], "walking")
+        self.assertGreater(self.bot.writes, 30)
+        self.assertTrue(wait_for(lambda: self.ctl.state()["doing"] == "idle", 5.0))
+        self.assertAlmostEqual(C.cycle_for(100, "fast"), C.TROT_FAST)
+        self.assertAlmostEqual(C.cycle_for(20, "fast"), C.TROT_SLOW)
+
     def test_strafe_writes_servos_then_settles(self):
         self.hold(1, 0.3, 0.5, 3.0)
         self.assertEqual(self.ctl.state()["doing"], "walking")

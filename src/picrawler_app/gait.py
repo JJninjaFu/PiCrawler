@@ -48,8 +48,11 @@ GAITS = {
     # (0.275..0.425 and 0.775..0.925 of the cycle) are long and the lean moves
     # slowly through them instead of lurching.
     "creep": {"duty": 0.85, "mid": (0.2, 0.7, 0.5, 0.0), "sway": (28.0, 12.0)},
-    # diagonal pairs (faster, two feet up at a time, no sway). Not used by the
-    # remote yet: the long strides are only checked for creep.
+    # Diagonal pairs, two feet up at a time, no sway: the remote's "fast" walk.
+    # Each foot spends half the cycle on the ground instead of 85%, so at the
+    # same servo speed the body moves about three times as fast. The weight
+    # sits on the line between the two grounded feet, so it can rock a little.
+    # Use trot_settings(): the creep strides are out of reach for it.
     "trot": {"duty": 0.5, "mid": (0.75, 0.25, 0.75, 0.25), "sway": None},
 }
 for _g in GAITS.values():
@@ -71,6 +74,18 @@ class Settings:
     lift: float = 20.0      # foot lift during swing
     cycle: float = 2.0      # seconds per gait cycle
     sway_in: float = 0.6    # seconds to lean into / out of the sway when starting / stopping
+
+
+def trot_settings(cycle=1.0):
+    """Settings for the trot. With no sway the feet can't lean as far, so the
+    strides are shorter (the front feet would swing behind the hip yaw limit);
+    the turn per step is longer, since nothing has to balance across it."""
+    return Settings(stride=55.0, stride_back=50.0, stride_side=40.0, turn_deg=24.0,
+                    cycle=cycle)
+
+
+def settings_for(kind, cycle):
+    return trot_settings(cycle) if kind == "trot" else Settings(cycle=cycle)
 
 
 def _rot(a, x, y):

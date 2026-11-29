@@ -4,7 +4,7 @@ import itertools
 import math
 import unittest
 
-from picrawler_app.gait import GAITS, Gait, Settings, leg_servo_angles, servo_list
+from picrawler_app.gait import GAITS, Gait, Settings, leg_servo_angles, servo_list, trot_settings
 from picrawler_app.leg import servo_in_limits
 
 DT = 0.02
@@ -146,6 +146,48 @@ class GaitTest(unittest.TestCase):
                     worst = max(worst, max(abs(p - q) for p, q in zip(a, last)) / DT)
                 last = a
         self.assertLess(worst, 428)
+
+    def test_trot_reachable_fast_and_under_the_cap(self):
+        """Fast mode: every stick combination stays in reach and inside the
+        servo limits from its slowest to its fastest cycle, and no servo needs
+        more than 428 deg/s even at the fastest."""
+        worst = 0.0
+        for cycle in (0.9, 1.6):
+            for cmd in COMMANDS:
+                g = Gait(trot_settings(cycle), "trot")
+                last = None
+                for _ in range(int(3 * cycle / DT)):
+                    a, clamped = servo_list(g.step(DT, *cmd), last)
+                    self.assertFalse(clamped, f"{cmd} cycle {cycle}")
+                    if last:
+                        worst = max(worst, max(abs(p - q) for p, q in zip(a, last)) / DT)
+                    last = a
+        self.assertLess(worst, 428)
+
+    def test_trot_is_faster_than_creep(self):
+        """At speed 100 the trot walks about 3x and turns about 5x as fast."""
+        def go(g, cmd):
+            run(g, 6, cmd)
+            return g.y, math.degrees(g.yaw)
+        cy, _ = go(Gait(Settings(cycle=2.0)), (1, 0, 0))
+        ty, _ = go(Gait(trot_settings(0.9), "trot"), (1, 0, 0))
+        _, cr = go(Gait(Settings(cycle=2.0)), (0, 0, 1))
+        _, tr = go(Gait(trot_settings(0.9), "trot"), (0, 0, 1))
+        self.assertGreater(ty, 2.5 * cy)
+        self.assertGreater(abs(tr), 4.5 * abs(cr))
+        self.assertLess(tr, 0)        # turn > 0 is clockwise: yaw goes negative
+
+    def test_trot_settles_and_restarts_without_jumps(self):
+        g = Gait(trot_settings(0.9), "trot")
+        run(g, 2, (1, 0, 0.5))
+        run(g, 2.5, (0, 0, 0))
+        self.assertTrue(g.settled)
+        prev = g.leg_coords()
+        for _ in range(int(3 / DT)):
+            now = g.step(DT, -0.5, 1, -0.5)
+            for a, b in zip(prev, now):
+                self.assertLess(math.dist(a, b), 12.0)
+            prev = now
 
     def test_servo_list_layout_and_clamp(self):
         angles, clamped = servo_list([[45, 45, -50]] * 4)

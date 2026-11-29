@@ -295,7 +295,7 @@ addEventListener('blur', () => { if (held.size) { held.clear(); drive.releaseAll
 
 // walk style and camera colour toggles
 $('modeBtn').addEventListener('click', () => {
-  if (lastState) post('/api/mode', {mode: lastState.mode === 'smooth' ? 'classic' : 'smooth'});
+  if (lastState) post('/api/mode', {mode: {smooth: 'fast', fast: 'classic'}[lastState.mode] || 'smooth'});
 });
 $('colBtn').addEventListener('click', () => {
   if (lastState) post('/api/camera', {swap_rb: !lastState.swap_rb});

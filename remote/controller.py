@@ -4,11 +4,14 @@ One worker thread owns the robot. Phones only change the shared intent
 (drive direction, queued action, stop), so two phones never talk to the
 servos at the same time. The newest command wins and Stop always wins.
 
-Two walking modes:
+Three walking modes:
   smooth   our own gait (src/picrawler_app/gait.py, same as the sim): strafe
            in any direction with the left stick and rotate with the right,
-           both at once. Servos are written 50 times a second through
+           both at once. One foot up at a time with the body swaying over the
+           others. Servos are written 50 times a second through
            Picrawler.servo_write_all, which applies the calibration offsets.
+  fast     the same sticks on a trot (diagonal pairs of feet together, no
+           sway): about 3x the walking speed and 5x the turning speed.
   classic  SunFounder's built-in forward/backward/turn moves, played one leg
            step at a time so Stop lands after the current step.
 """
@@ -20,7 +23,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
-from picrawler_app.gait import Gait, Settings, servo_list  # noqa: E402
+from picrawler_app.gait import Gait, servo_list, settings_for  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tricks  # noqa: E402  our own dances (remote/tricks.py)
@@ -45,12 +48,13 @@ DEADZONE = 0.25     # stick deflection (0..1) that counts as "centered"
 DRIVE_TIMEOUT = 0.7  # s without a joystick update -> stop walking (dead man)
 SPEED_MIN, SPEED_MAX = 20, 100
 SPEED_DEFAULT = 40   # gentle until the new gait has been seen on the robot
-MODES = ("smooth", "classic")
+MODES = ("smooth", "fast", "classic")
 TICK = 0.02          # smooth gait servo update period (50 Hz)
 MAX_DPS = 428        # smooth gait safety cap (deg/s), SunFounder's own servo limit.
                      # The gait itself stays under it at every speed (tests check),
                      # because a clipped servo lags and then catches up: a jerk.
 CYCLE_SLOW, CYCLE_FAST = 3.2, 2.0   # seconds per gait cycle at speed 20 and 100
+TROT_SLOW, TROT_FAST = 1.6, 0.9     # the same for fast mode (tests check the servo cap)
 
 
 def pick_gait(x, y, r=0.0):
@@ -72,10 +76,12 @@ def deadzone(v):
     return math.copysign((abs(v) - DEADZONE / 2) / (1 - DEADZONE / 2), v)
 
 
-def cycle_for(speed):
-    """Speed slider (20..100) -> seconds per smooth gait cycle (3.2 s .. 2.0 s)."""
+def cycle_for(speed, mode="smooth"):
+    """Speed slider (20..100) -> seconds per gait cycle: smooth 3.2 s .. 2.0 s,
+    fast 1.6 s .. 0.9 s."""
     f = (clamp(speed, SPEED_MIN, SPEED_MAX) - SPEED_MIN) / (SPEED_MAX - SPEED_MIN)
-    return CYCLE_SLOW - (CYCLE_SLOW - CYCLE_FAST) * f
+    slow, fast = (TROT_SLOW, TROT_FAST) if mode == "fast" else (CYCLE_SLOW, CYCLE_FAST)
+    return slow - (slow - fast) * f
 
 
 def clamp(v, lo, hi):
@@ -241,7 +247,7 @@ class Controller:
                 name, self.pending = self.pending, None
                 return ACTIONS[name][1], gen
             x, y, r = self._drive_now()
-            if self.mode == "smooth":
+            if self.mode in ("smooth", "fast"):
                 return ("smooth" if pick_gait(x, y, r) else None), gen
             return pick_gait(x, y, r), gen
 
@@ -324,7 +330,10 @@ class Controller:
     def _walk(self, gen):
         """Run the strafe/rotate gait until the sticks are released and the feet
         have stepped home, or until Stop / a trick / a mode change."""
-        gait = Gait(Settings(cycle=cycle_for(self.speed)))
+        with self.lock:
+            mode = self.mode
+        kind = "trot" if mode == "fast" else "creep"
+        gait = Gait(settings_for(kind, cycle_for(self.speed, mode)), kind)
         if not self._home_feet(gait, gen):
             return
         coords = gait.leg_coords()
@@ -336,7 +345,7 @@ class Controller:
             with self.lock:
                 x, y, r = self._drive_now()
                 speed = self.speed
-            gait.s.cycle = cycle_for(speed)
+            gait.s.cycle = cycle_for(speed, mode)
             coords = gait.step(TICK, deadzone(y), deadzone(x), deadzone(r))
             t0 = time.monotonic()
             self._write(coords, TICK)
