@@ -140,7 +140,7 @@ h1{margin:0;font-size:22px;letter-spacing:.04em;text-transform:uppercase;color:v
     <div id="acts"></div>
     <label class="speed">speed <input id="speed" type="range" min="20" max="100" step="5" value="40"><span id="speedV">40</span></label>
     <div class="toggles"><button id="modeBtn">walk: <b>smooth</b></button><button id="colBtn">colours: <b>fixed</b></button></div>
-    <div class="tools"><button id="talk" hidden>🎤 hold to talk</button><button id="camBtn" hidden>📷 on</button></div>
+    <div class="tools"><button id="talk" hidden>🎤 talk</button><button id="camBtn" hidden>📷 on</button></div>
   </div>
 </div>
 <div id="danceMenu" hidden><div>
@@ -347,11 +347,12 @@ $('colBtn').addEventListener('click', () => {
   if (lastState) post('/api/camera', {swap_rb: !lastState.swap_rb});
 });
 
-// ---- talk: hold the button, phone mic -> robot speaker ----
+// ---- talk: tap to start, tap again to stop. Phone mic -> robot speaker ----
 const talk = (() => {
-  const btn = $('talk');
+  const btn = $('talk'), IDLE = '🎤 talk';
   const RATE = 16000;
-  let stream = null, ctx = null, node = null, src = null, on = false, starting = false, q = Promise.resolve();
+  const MAX_TALK = 120000;         // hang up by itself after 2 minutes, in case it's forgotten
+  let stream = null, ctx = null, node = null, src = null, on = false, starting = false, cancel = false, timer = 0, q = Promise.resolve();
   function send(path, body) {
     return fetch(path, {method: 'POST', body: body || new Uint8Array(0),
       headers: {'X-Id': myId, 'X-Name': myName || 'Phone', 'Content-Type': 'application/octet-stream'}});
@@ -369,12 +370,14 @@ const talk = (() => {
   async function start() {
     if (on || starting) return;
     if (!window.isSecureContext || !navigator.mediaDevices) { help(); return; }
-    starting = true;
+    starting = true; cancel = false;
+    btn.textContent = '🎤 starting...';
     try {
       ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
       await ctx.resume();
       if (!stream) stream = await navigator.mediaDevices.getUserMedia(
         {audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1}});
+      if (cancel) return;           // tapped again while the mic was opening
       const r = await send('/api/talk/start');
       if (r.status === 409) { const j = await r.json(); flash(j.talking + ' is talking'); return; }
       if (!r.ok) { flash('speaker not available'); return; }
@@ -386,14 +389,18 @@ const talk = (() => {
         q = q.then(() => send('/api/talk', pcm.buffer).then(r => { if (r.status === 409) stop(); }).catch(() => {}));
       };
       src.connect(node); node.connect(ctx.destination);
-      on = true; btn.classList.add('on'); btn.textContent = '🎤 talking... let go to stop';
+      on = true; btn.classList.add('on'); btn.textContent = '🎤 on: tap to stop';
+      clearTimeout(timer); timer = setTimeout(stop, MAX_TALK);
+      if (cancel) stop();
     } catch (e) {
       flash(e && e.name === 'NotAllowedError' ? 'mic blocked: allow it in the browser settings' : 'mic error: ' + e);
-    } finally { starting = false; }
+    } finally { starting = false; if (!on && !btn.classList.contains('flash')) btn.textContent = IDLE; }
   }
   function stop() {
     const was = on;
-    on = false; btn.classList.remove('on'); btn.textContent = '🎤 hold to talk';
+    if (starting) cancel = true;
+    clearTimeout(timer);
+    on = false; btn.classList.remove('on'); if (!btn.classList.contains('flash')) btn.textContent = IDLE;
     try { if (src) src.disconnect(); if (node) node.disconnect(); } catch (_) {}
     src = node = null;
     if (was) q = q.then(() => send('/api/talk/stop')).catch(() => {});
@@ -402,16 +409,16 @@ const talk = (() => {
     stop();
     if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
   }
-  function flash(msg) { btn.textContent = msg; setTimeout(() => { if (!on) btn.textContent = '🎤 hold to talk'; }, 2500); }
+  function flash(msg) {
+    btn.textContent = msg; btn.classList.add('flash');
+    setTimeout(() => { btn.classList.remove('flash'); if (!on && !starting) btn.textContent = IDLE; }, 2500);
+  }
   function help() {
     const st = lastState || {};
     $('talkLink').href = 'https://' + location.hostname + ':' + (st.https_port || 8443) + '/';
     $('talkHelp').hidden = false;
   }
-  btn.addEventListener('pointerdown', e => { e.preventDefault(); start(); });
-  btn.addEventListener('pointerup', stop);
-  btn.addEventListener('pointercancel', stop);
-  btn.addEventListener('pointerleave', () => { if (on) stop(); });
+  btn.addEventListener('click', () => { if (on || starting) stop(); else start(); });
   $('talkHelpClose').addEventListener('click', () => { $('talkHelp').hidden = true; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
   return {stop};
