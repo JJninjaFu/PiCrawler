@@ -14,7 +14,7 @@ Drive Spidey from a phone browser: two floating sticks (each appears under your 
 - **Stand** stands up. **Rest** sits down and lets the servos go limp so they stop drawing current (saves battery); it turns into **Wake**, which stands back up. Pushing a stick or picking a dance also wakes it. There is no automatic rest.
 - **Dance** opens the list of dances and tricks: Hula first, then our other dances, then SunFounder's (Wave, SunFounder dance, Push-up, the looks). Pick one and the list closes.
 - **📷 on / off** turns the camera off for every phone, which stops the Pi camera itself, not just the video (saves a little battery). Tap again to turn it back on; it takes a second or two.
-- **🎤 hold to talk** plays your voice through the robot's speaker while you hold it. One phone talks at a time; the others see who. It only works on the secure page, see below.
+- **🎤 talk** is a toggle: tap it to start sending your voice to the robot's speaker, tap again to stop. It hangs up by itself after 2 minutes. One phone talks at a time; the others see who. It only works on the secure page, see below.
 - **Our dances** (Hula, Headbang, Groove, Twist, Tap dance, Wave combo, Victory, Full routine) are at the top of the Dance list. They play through the same 50 Hz rate-limited servo path as smooth mode, and the speed slider sets their tempo: 40 plays them at about two thirds of their designed pace, 100 at 1.2x. Preview them in the sim first (Dance button).
 - **colours: fixed / raw** swaps red and blue in the camera feed. Fixed is the default because the feed came out blue on the robot.
 
