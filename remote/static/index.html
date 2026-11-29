@@ -467,7 +467,8 @@ function show(s) {
   $('talk').hidden = !s.can_talk;
   $('talk').classList.toggle('busy', !!s.talking && !$('talk').classList.contains('on'));
   $('talkInd').hidden = !s.talking;
-  if (s.talking) $('talkInd').textContent = '🎤 ' + s.talking + ' is talking';
+  if (s.talking) $('talkInd').textContent = '🎤 ' + s.talking + ' is talking'
+    + (s.talk_note ? ", but the robot's speaker isn't set up (see the Pi console)" : '');
   $('modeBtn').innerHTML = 'walk: <b>' + (s.mode || 'smooth') + '</b>';
   $('colBtn').hidden = !s.camera;
   $('colBtn').innerHTML = 'colours: <b>' + (s.swap_rb ? 'fixed' : 'raw') + '</b>';

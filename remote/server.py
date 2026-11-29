@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from controller import ACTIONS, DANCES, MAIN, Controller, FakeCrawler  # noqa: E402
-from talk import AplayOut, Busy, FakeOut, Talk  # noqa: E402
+from talk import SPEAKER_SETUP, AplayOut, Busy, FakeOut, Talk, find_speaker, list_cards  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 INDEX = os.path.join(HERE, "static", "index.html")
@@ -64,6 +64,7 @@ class Remote:
         s["camera_on"] = bool(self.camera and self.camera.on)
         s["talking"] = self.talk.talking() if self.talk else None
         s["can_talk"] = self.talk is not None
+        s["talk_note"] = getattr(self.talk, "note", None)
         s["https_port"] = self.https_port
         try:
             s["battery"] = round(self.battery(), 2) if self.battery else None
@@ -206,6 +207,11 @@ def make_robot(dry_run, log):
 def make_battery(dry_run):
     if dry_run:
         return lambda: 7.6
+    try:   # robot_hat 2.5+ moved it to device (the utils one warns on every call)
+        from robot_hat.device import get_battery_voltage
+        return get_battery_voltage
+    except Exception:
+        pass
     try:
         from robot_hat.utils import get_battery_voltage
         return get_battery_voltage
@@ -233,7 +239,17 @@ def make_talk(dry_run, enabled, log):
     if subprocess.run(["which", "aplay"], capture_output=True).returncode:
         log("talk: aplay not found, the talk button is off")
         return None
-    return Talk(AplayOut(log=log), log=log)
+    dev = find_speaker(list_cards())
+    if dev:
+        log(f"talk: speaker is {dev}")
+    else:
+        log("")
+        log("!" * 72)
+        log("WARNING: " + SPEAKER_SETUP + ".")
+        log("The talk button will run but nobody will hear it.")
+        log("!" * 72)
+        log("")
+    return Talk(AplayOut(dev, log=log), log=log, note=None if dev else SPEAKER_SETUP)
 
 
 def https_context(log):
