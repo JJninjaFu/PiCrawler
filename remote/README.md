@@ -6,12 +6,16 @@ Drive Spidey from a phone browser: two floating sticks (each appears under your 
 
 - **Left stick (yellow): walk.** Push any way to walk that way: forward, back, sideways, or any diagonal, faster the further you push.
 - **Right stick (orange, over the bottom right of the camera): rotate.** Left/right only. Use it on its own to spin in place, or together with the left stick to walk and turn at the same time.
-- **walk: smooth / classic** switches the walking style:
+- **walk: smooth / fast / classic** switches the walking style (tap to go to the next one):
   - *smooth* (default) is our own gait (`src/picrawler_app/gait.py`, ported from the sim). It can strafe and rotate at once. One foot is up at a time (creep): right rear, right front, left rear, left front. The body sways to keep its weight over the three feet on the ground (left while the right feet step, right while the left feet step, and forward/back a little), and it leans in before the first step and back to centre after the last.
+  - *fast* is the same two sticks on a trot: diagonal feet step together (right front with left rear, then the other pair), with no sway. At speed 100 it walks about 120 mm/s (smooth: about 37) and turns about 53 degrees a second (smooth: about 8), so a full spin takes about 7 s. Strides are a little shorter (55 forward, 50 back, 40 sideways) and each step turns 24 degrees. The weight sits on the line between the two grounded feet, so expect a little rocking; use smooth when you want it steady.
   - *classic* is SunFounder's built-in forward/back/turn moves, as before. They can't strafe, so a sideways push turns. Use it if smooth misbehaves.
-- **speed** is gentle (40) at start. In smooth mode it sets the step rhythm: 20 is 3.2 s per full cycle of all four legs, 100 is 2.0 s. Strides are 70 mm forward, 60 mm back and 40 mm sideways at full stick.
+- **speed** is gentle (40) at start. In smooth mode it sets the step rhythm: 20 is 3.2 s per full cycle of all four legs, 100 is 2.0 s. In fast mode, 1.6 s to 0.9 s. Strides are 70 mm forward, 60 mm back and 40 mm sideways at full stick.
+- **Stand** stands up. **Rest** sits down and lets the servos go limp so they stop drawing current (saves battery); it turns into **Wake**, which stands back up. Pushing a stick or picking a dance also wakes it. There is no automatic rest.
+- **Dance** opens the list of dances and tricks: Hula first, then our other dances, then SunFounder's (Wave, SunFounder dance, Push-up, the looks). Pick one and the list closes.
+- **📷 on / off** turns the camera off for every phone, which stops the Pi camera itself, not just the video (saves a little battery). Tap again to turn it back on; it takes a second or two.
 - **🎤 hold to talk** plays your voice through the robot's speaker while you hold it. One phone talks at a time; the others see who. It only works on the secure page, see below.
-- **Our dances** (Groove, Twist, Hula, Headbang, Tap dance, Wave combo, Victory, Full routine) come after SunFounder's tricks. They play through the same 50 Hz rate-limited servo path as smooth mode, and the speed slider sets their tempo: 40 plays them at about two thirds of their designed pace, 100 at 1.2x. Preview them in the sim first (Dance button).
+- **Our dances** (Hula, Headbang, Groove, Twist, Tap dance, Wave combo, Victory, Full routine) are at the top of the Dance list. They play through the same 50 Hz rate-limited servo path as smooth mode, and the speed slider sets their tempo: 40 plays them at about two thirds of their designed pace, 100 at 1.2x. Preview them in the sim first (Dance button).
 - **colours: fixed / raw** swaps red and blue in the camera feed. Fixed is the default because the feed came out blue on the robot.
 
 ## Start it (on the Pi)
@@ -77,7 +81,7 @@ JJ and Michael can both open it at the same time. Both see the camera and both c
 
 ## Keyboard (laptop)
 
-W/S or up/down for forward and back, A/D sideways, Q/E or left/right to rotate, Space to stop, 1 to 9 for the trick buttons.
+W/S or up/down for forward and back, A/D sideways, Q/E or left/right to rotate, Space to stop, R for Rest, 1 to 9 for the first nine entries in the Dance list.
 
 ## Files
 
@@ -92,12 +96,13 @@ W/S or up/down for forward and back, A/D sideways, Q/E or left/right to rotate, 
 
 ## What has and hasn't been tested
 
-Classic mode, the camera and the multi-phone rules have run on the real robot. Everything else was tested in the cloud with `--dry-run` and the unit tests.
+Classic mode, smooth mode, the camera (with the colour fix) and the multi-phone rules have run on the real robot. Everything else was tested in the cloud with `--dry-run` and the unit tests.
 
 Not tested on the robot yet:
 
-- Smooth mode. First time: keep a hand near it, start at speed 40, and try each direction slowly. If a leg looks wrong, press STOP and switch to classic.
-- The camera colour swap and exposure change (red/blue swapped in our encoder; exposure through `Vilib.set_controls`).
+- Fast mode (the trot). First time: speed 40, hand near it. If it rocks too much or a foot scuffs, lower the speed or go back to smooth.
+- Rest: whether the servos really go limp when their pulse stops (`pulse_width(0)`), and the small settle when they switch back on.
+- Camera off and back on (`Vilib.camera_close`, then `camera_start` again).
 - The battery voltage thresholds.
 - The talk button on the real speaker, and on iPhone Safari with the self-signed certificate (tested only in headless Chromium with a fake mic).
 - Our dances. First time: speed 20 or 40, one move at a time, hand near the robot. The stability check assumes the weight is centred on the body; if it tips toward a lifted leg, `SHIFT` in `moves.py` (how far the body leans first) is the number to raise.

@@ -19,6 +19,7 @@ class Camera:
         self.jpeg = None
         self.seq = 0
         self.viewers = 0
+        self.on = True              # False = camera off for everyone (saves battery)
         self.running = True
         threading.Thread(target=self._loop, name="camera", daemon=True).start()
 
@@ -27,7 +28,7 @@ class Camera:
         params = [int(cv2.IMWRITE_JPEG_QUALITY), self.quality]
         while self.running:
             t = time.monotonic()
-            if self.viewers:
+            if self.viewers and self.on:
                 try:
                     img = self.source()
                     if img is not None:
@@ -43,6 +44,21 @@ class Camera:
                     self.log(f"camera frame failed: {e}")
                     time.sleep(1)
             time.sleep(max(0.0, 1 / self.fps - (time.monotonic() - t)))
+
+    def set_on(self, on):
+        """Camera on/off for every phone. Off stops our encoder and, on the
+        robot, the Pi camera itself (the source's ``pause``), which is where
+        most of the camera's CPU and battery go."""
+        on = bool(on)
+        if on == self.on:
+            return
+        self.on = on
+        pause = getattr(self.source, "pause", None)
+        if pause:
+            try:
+                pause(not on)
+            except Exception as e:
+                self.log(f"camera: could not turn {'on' if on else 'off'} ({e})")
 
     def frames(self):
         """Generator of JPEG bytes for one viewer."""
@@ -79,22 +95,37 @@ def tune_exposure(Vilib, ev=0.5, log=print):
 
 
 def vilib_source(size=(640, 480), ev=0.5, log=print):
-    """Start the Pi camera through SunFounder's vilib and return a frame getter."""
+    """Start the Pi camera through SunFounder's vilib and return a frame getter.
+    The getter's ``pause(True)`` closes the camera and ``pause(False)`` starts
+    it again (the camera off / on button)."""
     from vilib import Vilib
-    # camera_start() waits forever if the camera is missing (its thread exits),
-    # so start it on the side and give up after a while.
-    threading.Thread(target=Vilib.camera_start, kwargs={"size": size}, daemon=True).start()
-    t = time.monotonic()
-    while not Vilib.camera_run:
-        if time.monotonic() - t > 15:
-            raise RuntimeError("camera did not start (check the ribbon cable, try rpicam-hello)")
-        time.sleep(0.1)
+
+    def start():
+        # camera_start() waits forever if the camera is missing (its thread exits),
+        # so start it on the side and give up after a while.
+        threading.Thread(target=Vilib.camera_start, kwargs={"size": size}, daemon=True).start()
+        t = time.monotonic()
+        while not Vilib.camera_run:
+            if time.monotonic() - t > 15:
+                raise RuntimeError("camera did not start (check the ribbon cable, try rpicam-hello)")
+            time.sleep(0.1)
+        tune_exposure(Vilib, ev, log)
+
+    start()
     log("camera: vilib started")
-    tune_exposure(Vilib, ev, log)
 
     def get():
         img = Vilib.img
         return img if hasattr(img, "shape") else None
+
+    def pause(off):
+        if off:
+            Vilib.camera_close()
+            log("camera: off")
+        else:
+            threading.Thread(target=start, daemon=True).start()
+            log("camera: on")
+    get.pause = pause
     return get
 
 

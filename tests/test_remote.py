@@ -12,6 +12,7 @@ from http.server import ThreadingHTTPServer
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "remote"))
 import controller as C  # noqa: E402
 import server as S      # noqa: E402
+import camera as CAM    # noqa: E402
 
 
 class RecordingCrawler(C.FakeCrawler):
@@ -131,6 +132,28 @@ class SmoothGaitTest(unittest.TestCase):
         self.assertEqual(C.Controller(C.FakeCrawler()).state()["mode"], "smooth")
         self.assertEqual(C.Controller(C.FakeCrawler()).speed, C.SPEED_DEFAULT)
 
+    def test_rest_sits_relaxes_and_wakes(self):
+        self.ctl.set_rest(True, by="JJ")
+        self.assertTrue(wait_for(lambda: self.ctl.relaxed == 12, 5.0))
+        st = self.ctl.state()
+        self.assertTrue(st["rest"])
+        self.assertTrue(wait_for(lambda: self.ctl.state()["doing"] == "resting", 2.0))
+        self.assertTrue(all(s.pw == 0 for s in self.bot.servo_list))
+        # a held stick from before doesn't wake it; a fresh push does
+        self.ctl.set_drive(0, 1, 0, by="Michael")
+        self.assertTrue(self.ctl.state()["rest"])
+        self.hold(0, 1, 0, 0.5)
+        self.assertFalse(self.ctl.state()["rest"])
+        self.assertTrue(wait_for(lambda: self.ctl.state()["doing"] == "walking", 3.0))
+
+    def test_rest_off_stands(self):
+        self.ctl.set_rest(True)
+        self.assertTrue(wait_for(lambda: self.ctl.relaxed == 12, 5.0))
+        steps = self.bot.steps
+        self.ctl.set_rest(False)
+        self.assertTrue(wait_for(lambda: self.bot.steps > steps, 3.0))
+        self.assertFalse(self.ctl.state()["rest"])
+
     def test_fast_mode_trots_then_settles(self):
         self.ctl.set_mode("fast", by="JJ")
         self.assertEqual(self.ctl.state()["mode"], "fast")
@@ -210,6 +233,33 @@ class HttpTest(unittest.TestCase):
         self.assertTrue(s["dry_run"])
         self.assertEqual(s["battery"], 7.4)
         self.assertFalse(s["camera"])
+        self.assertEqual([k for k, _ in s["actions"]], ["stand"])
+        self.assertEqual(s["dances"][0][0], "hula")
+        self.assertEqual(len(s["dances"]) + 2, len(C.ACTIONS))   # all but stand and sit
+        self.assertFalse(s["rest"])
+
+    def test_rest_and_camera_switch(self):
+        s = self.post("/api/rest", {"id": "a", "name": "JJ", "on": True})
+        self.assertTrue(s["rest"])
+        self.assertEqual(s["last_by"], "JJ")
+
+        class Src:
+            paused = []
+            def __call__(self):
+                return None
+            def pause(self, off):
+                self.paused.append(off)
+        src = Src()
+        cam = CAM.Camera(src, log=lambda m: None)
+        S.Handler.remote.camera = cam
+        try:
+            s = self.post("/api/camera", {"on": False})
+            self.assertFalse(s["camera_on"])
+            s = self.post("/api/camera", {"on": True})
+            self.assertTrue(s["camera_on"])
+            self.assertEqual(src.paused, [True, False])
+        finally:
+            cam.running = False
 
     def test_two_phones(self):
         self.post("/api/hello", {"id": "a", "name": "JJ"})

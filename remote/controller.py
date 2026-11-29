@@ -33,7 +33,7 @@ ACTIONS = {
     "stand": ("Stand", "stand"),
     "sit": ("Sit", "sit"),
     "wave": ("Wave", "wave"),
-    "dance": ("Dance", "dance"),
+    "dance": ("SunFounder dance", "dance"),
     "push_up": ("Push-up", "push up"),
     "look_left": ("Look left", "look left"),
     "look_right": ("Look right", "look right"),
@@ -41,6 +41,14 @@ ACTIONS = {
     "look_down": ("Look down", "look down"),
 }
 ACTIONS.update(tricks.ACTIONS)   # Groove, Twist, Hula, ... (src/picrawler_app/moves.py)
+
+# What the phone shows: MAIN as buttons (next to Rest and the Dance menu),
+# DANCES in the Dance menu in this order (Hula first, our own dances, then
+# SunFounder's). "sit" is still an action, but the Rest button does it now.
+MAIN = ("stand",)
+_FIRST = ("hula", "headbang")
+DANCES = tuple(_FIRST) + tuple(k for k in tricks.ACTIONS if k not in _FIRST) + (
+    "wave", "dance", "push_up", "look_left", "look_right", "look_up", "look_down")
 
 GAITS = ("forward", "backward", "turn left", "turn right")
 
@@ -99,6 +107,13 @@ class FakeCrawler:
             n = {"dance": 8, "push up": 6, "wave": 5}.get(name, 4 if name in GAITS else 2)
             return [[[45, 45, -50]] * 4 for _ in range(n)]
 
+    class _Servo:
+        def __init__(self):
+            self.pw = None
+
+        def pulse_width(self, v):
+            self.pw = v
+
     def __init__(self, log=None):
         self.move_list = self._Moves()
         self.stand_position = 0
@@ -106,6 +121,7 @@ class FakeCrawler:
         self.writes = 0
         self.log = log
         self.servo_positions = [0.0] * 12
+        self.servo_list = [self._Servo() for _ in range(12)]
         self.current_coord = [[45, 0, -30], [70, 0, -30], [70, 0, -30], [45, 45, -30]]  # sitting
 
     def do_step(self, step, speed=50):
@@ -132,6 +148,7 @@ class Controller:
         self.drive = (0.0, 0.0, 0.0)  # strafe, forward, rotate
         self.drive_t = 0.0
         self.pending = None         # queued action name
+        self.rest = False           # Rest button: sat down with the servos let go
         self.stop_gen = 0           # bumped by every Stop
         self.latched = False        # True after Stop until someone re-presses the stick
         self.doing = "idle"
@@ -139,6 +156,7 @@ class Controller:
         self.last_t = 0.0
         self.error = None
         self.timing = None          # smooth gait: servo write time and late ticks
+        self.relaxed = 0            # servos let go by the last Rest
         self.running = True
         self.thread = threading.Thread(target=self._loop, name="robot", daemon=True)
 
@@ -164,6 +182,7 @@ class Controller:
             self.drive_t = time.monotonic()
             if pick_gait(x, y, r):
                 self.pending = None   # driving cancels a queued trick
+                self.rest = False     # and wakes it from Rest
                 self._mark(by)
         self.wake.set()
 
@@ -188,9 +207,25 @@ class Controller:
             raise KeyError(name)
         with self.lock:
             self.pending = name
+            self.rest = False
             self.drive = (0.0, 0.0, 0.0)
             self.latched = True       # a held stick elsewhere can't cut the trick short
             self.stop_gen += 1        # interrupt whatever is running now
+            self._mark(by)
+        self.wake.set()
+
+    def set_rest(self, on, by=None):
+        """Rest on: stop, sit down and let the servos go limp (no holding
+        current, saves battery). Rest off: stand up. Pushing a stick or a
+        trick button also ends a rest."""
+        with self.lock:
+            if bool(on) == self.rest:
+                return
+            self.rest = bool(on)
+            self.pending = "_rest" if on else "stand"
+            self.drive = (0.0, 0.0, 0.0)
+            self.latched = True
+            self.stop_gen += 1
             self._mark(by)
         self.wake.set()
 
@@ -214,6 +249,7 @@ class Controller:
                 "dry_run": self.dry_run,
                 "error": self.error,
                 "latched": self.latched,
+                "rest": self.rest,
                 "timing": self.timing,
             }
 
@@ -245,7 +281,7 @@ class Controller:
             gen = self.stop_gen
             if self.pending:
                 name, self.pending = self.pending, None
-                return ACTIONS[name][1], gen
+                return ("_rest" if name == "_rest" else ACTIONS[name][1]), gen
             x, y, r = self._drive_now()
             if self.mode in ("smooth", "fast"):
                 return ("smooth" if pick_gait(x, y, r) else None), gen
@@ -256,16 +292,18 @@ class Controller:
             move, gen = self._next()
             if not move:
                 with self.lock:
-                    self.doing = "idle"
+                    self.doing = "resting" if self.rest else "idle"
                 self.wake.wait(0.1)
                 self.wake.clear()
                 continue
             with self.lock:
-                self.doing = "walking" if move == "smooth" else move
+                self.doing = {"smooth": "walking", "_rest": "resting"}.get(move, move)
                 speed = self.speed
             try:
                 if move == "smooth":
                     self._walk(gen)
+                elif move == "_rest":
+                    self._rest(gen)
                 elif tricks.is_trick(move):
                     tricks.play(self, move, gen)
                 else:
@@ -286,6 +324,22 @@ class Controller:
             if gen is not None and gen != self.stop_gen:
                 return
             c.do_step(step, speed=speed)
+
+    def _rest(self, gen):
+        """Sit, then stop the servo pulses so the servos go limp. The next
+        servo write (standing up, walking, a trick) switches them back on."""
+        self._play("sit", 40, gen)
+        if gen != self.stop_gen:
+            return
+        n = 0
+        for s in getattr(self.crawler, "servo_list", None) or []:
+            try:
+                s.pulse_width(0)    # robot_hat PWM: 0 = no pulse, the servo lets go
+                n += 1
+            except Exception as e:
+                self.log(f"rest: could not relax a servo ({e})")
+                break
+        self.relaxed = n
 
     # ---- smooth gait -----------------------------------------------------
     def _stopped(self, gen):
