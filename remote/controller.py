@@ -47,7 +47,10 @@ SPEED_MIN, SPEED_MAX = 20, 100
 SPEED_DEFAULT = 40   # gentle until the new gait has been seen on the robot
 MODES = ("smooth", "classic")
 TICK = 0.02          # smooth gait servo update period (50 Hz)
-MAX_DPS = 300        # smooth gait: no servo may move faster than this (deg/s)
+MAX_DPS = 428        # smooth gait safety cap (deg/s), SunFounder's own servo limit.
+                     # The gait itself stays under it at every speed (tests check),
+                     # because a clipped servo lags and then catches up: a jerk.
+CYCLE_SLOW, CYCLE_FAST = 3.2, 2.0   # seconds per gait cycle at speed 20 and 100
 
 
 def pick_gait(x, y, r=0.0):
@@ -70,8 +73,9 @@ def deadzone(v):
 
 
 def cycle_for(speed):
-    """Speed slider (20..100) -> seconds per smooth gait cycle (2.6 s .. 1.0 s)."""
-    return 2.6 - 1.6 * (clamp(speed, SPEED_MIN, SPEED_MAX) - SPEED_MIN) / (SPEED_MAX - SPEED_MIN)
+    """Speed slider (20..100) -> seconds per smooth gait cycle (3.2 s .. 2.0 s)."""
+    f = (clamp(speed, SPEED_MIN, SPEED_MAX) - SPEED_MIN) / (SPEED_MAX - SPEED_MIN)
+    return CYCLE_SLOW - (CYCLE_SLOW - CYCLE_FAST) * f
 
 
 def clamp(v, lo, hi):
@@ -128,6 +132,7 @@ class Controller:
         self.last_by = None         # name of the phone that sent the newest command
         self.last_t = 0.0
         self.error = None
+        self.timing = None          # smooth gait: servo write time and late ticks
         self.running = True
         self.thread = threading.Thread(target=self._loop, name="robot", daemon=True)
 
@@ -203,6 +208,7 @@ class Controller:
                 "dry_run": self.dry_run,
                 "error": self.error,
                 "latched": self.latched,
+                "timing": self.timing,
             }
 
     def shutdown(self, sit=True):
@@ -323,13 +329,33 @@ class Controller:
             return
         coords = gait.leg_coords()
         nxt = time.monotonic()
+        ticks = late = 0
+        write_s = worst = 0.0
+        report = time.monotonic() + 10
         while not self._stopped(gen):
             with self.lock:
                 x, y, r = self._drive_now()
                 speed = self.speed
             gait.s.cycle = cycle_for(speed)
             coords = gait.step(TICK, deadzone(y), deadzone(x), deadzone(r))
+            t0 = time.monotonic()
             self._write(coords, TICK)
+            w = time.monotonic() - t0
+            ticks += 1
+            write_s += w
+            worst = max(worst, w)
+            if t0 - nxt > TICK / 2:
+                late += 1
+            if t0 > report:
+                # If writes take most of a tick the Pi can't keep up and the
+                # walk stutters; this shows on the console and in /api/state.
+                self.timing = {"write_ms": round(1000 * write_s / ticks, 1),
+                               "worst_ms": round(1000 * worst, 1),
+                               "late_pct": round(100 * late / ticks)}
+                self.log(f"gait timing: {self.timing}")
+                ticks = late = 0
+                write_s = worst = 0.0
+                report = t0 + 10
             if gait.settled and not pick_gait(x, y, r):
                 return
             nxt += TICK

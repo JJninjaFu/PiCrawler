@@ -91,12 +91,12 @@ class SimInSync(unittest.TestCase):
                 cases.append({"name": mv["name"], "t": dur * k / 24 + (0.013 if k < 24 else 0)})
         runner = r"""
 const P = require(process.argv[1]);
-const moves = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8')).moves;
+const D = JSON.parse(require('fs').readFileSync(process.argv[2], 'utf8')), moves = D.moves, stance = D.stance;
 const cases = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 process.stdout.write(JSON.stringify(cases.map(c => {
   const m = moves.find(x => x.name === c.name);
   const [b, f] = P.pose(m, c.t);
-  return P.legCoords(b, f);
+  return P.legCoords(b, f, stance);
 })));
 """
         out = subprocess.run([NODE, "-e", runner, str(ROOT / "sim" / "moves.js"), str(M.SIM_JSON)],

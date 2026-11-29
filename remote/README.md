@@ -7,9 +7,9 @@ Drive Spidey from a phone browser: two floating sticks (each appears under your 
 - **Left stick (yellow): walk.** Push any way to walk that way: forward, back, sideways, or any diagonal, faster the further you push.
 - **Right stick (orange, over the bottom right of the camera): rotate.** Left/right only. Use it on its own to spin in place, or together with the left stick to walk and turn at the same time.
 - **walk: smooth / classic** switches the walking style:
-  - *smooth* (default) is our own gait, the same one the sim uses (`src/picrawler_app/gait.py`). It can strafe and rotate at once. One foot is up at a time (creep).
+  - *smooth* (default) is our own gait (`src/picrawler_app/gait.py`, ported from the sim). It can strafe and rotate at once. One foot is up at a time (creep): right rear, right front, left rear, left front. The body sways to keep its weight over the three feet on the ground (left while the right feet step, right while the left feet step, and forward/back a little), and it leans in before the first step and back to centre after the last.
   - *classic* is SunFounder's built-in forward/back/turn moves, as before. They can't strafe, so a sideways push turns. Use it if smooth misbehaves.
-- **speed** is gentle (40) at start. In smooth mode it sets the step rhythm: 20 is 2.6 s per full cycle of all four legs, 100 is 1.0 s.
+- **speed** is gentle (40) at start. In smooth mode it sets the step rhythm: 20 is 3.2 s per full cycle of all four legs, 100 is 2.0 s. Strides are 70 mm forward, 60 mm back and 40 mm sideways at full stick.
 - **Our dances** (Groove, Twist, Hula, Headbang, Tap dance, Wave combo, Victory, Full routine) come after SunFounder's tricks. They play through the same 50 Hz rate-limited servo path as smooth mode, and the speed slider sets their tempo: 40 plays them at about two thirds of their designed pace, 100 at 1.2x. Preview them in the sim first (Dance button).
 - **colours: fixed / raw** swaps red and blue in the camera feed. Fixed is the default because the feed came out blue on the robot.
 
@@ -56,7 +56,7 @@ JJ and Michael can both open it at the same time. Both see the camera and both c
 
 - **Dead man:** the phone repeats the joystick every 0.15 s. If the Pi hears nothing for 0.7 s (phone locked, Wi-Fi dropped, app switched), Spidey stops walking.
 - **STOP**: in smooth mode the robot freezes within 20 ms and puts any lifted foot straight down. During one of our dances, a lifted foot goes back down on its spot while the body is still leaned off it, then the body returns to the normal stand with all four feet down. In classic mode it takes effect after the leg move in progress.
-- **Smooth mode limits:** every foot target is checked against the leg's reach and SunFounder's servo limits, and no servo is allowed to move faster than 300 degrees a second. Servo angles go through `Picrawler.servo_write_all`, so your calibration offsets are applied.
+- **Smooth mode limits:** every foot target is checked against the leg's reach and SunFounder's servo limits, and no servo is allowed to move faster than 428 degrees a second (SunFounder's own servo limit; the gait stays under it even at speed 100, so the limit is only a safety net). Every 10 s of walking the console prints `gait timing`: how long a servo write takes and how many 20 ms ticks ran late. If `late_pct` is high, the Pi can't keep up and that alone would make the walk stutter. Servo angles go through `Picrawler.servo_write_all`, so your calibration offsets are applied.
 - **Getting into smooth mode** from a SunFounder pose (sitting, or SunFounder's stand, which has two feet tucked in) raises the body in place, then moves each foot that is off its spot with a lift, one foot at a time, so no loaded foot gets dragged.
 - The battery voltage is in the top bar; it turns orange under 7.0 V and red under 6.6 V (two 18650 cells).
 - Anyone on the same Wi-Fi who knows the address can drive it. There is no password.

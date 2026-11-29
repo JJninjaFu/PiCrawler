@@ -201,8 +201,8 @@ function solveLegs() {
 const WAVE_T = 2.4;
 
 /* ---------- dances (sim/moves.json, made from src/picrawler_app/moves.py) ---------- */
-let MOVESET = [];
-fetch('moves.json').then(r => r.json()).then(d => { MOVESET = d.moves; if (sideKind === 'dance') showSide('dance'); })
+let MOVESET = [], STANCE;
+fetch('moves.json').then(r => r.json()).then(d => { MOVESET = d.moves; STANCE = d.stance; if (sideKind === 'dance') showSide('dance'); })
   .catch(e => console.warn('moves.json not loaded:', e.message));
 function danceBody() { return R.dance ? PiMoves.pose(R.dance.m, R.dance.t)[0] : [0, 0, 0, 0, 0, 0]; }
 function playMove(name) {
@@ -219,7 +219,8 @@ function stepDance(dt) {
   const d = R.dance;
   d.t = Math.min(PiMoves.duration(d.m), d.t + dt * R.danceTempo);
   const [b, f] = PiMoves.pose(d.m, d.t);
-  PiMoves.legCoords(b, f, S.height, S.spread).forEach((p, i) => {
+  // the robot's stance from moves.json, which can differ from the sim's walk settings
+  PiMoves.legCoords(b, f, STANCE).forEach((p, i) => {
     try { R.ang[i] = L.ik(p[0], p[1], p[2]); R.bad[i] = false; }
     catch (e) { if (!(e instanceof L.Unreachable)) throw e; R.bad[i] = true; }
     R.servo[i] = L.toServo(R.ang[i]);

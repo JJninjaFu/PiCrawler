@@ -37,12 +37,14 @@
   }
 
   // pose -> foot targets in each leg frame (what leg.js ik() takes), SunFounder order
-  function legCoords(body, feet, height = 50, spread = 45) {
+  // stance: home foot at (x, y) in each leg frame with the hips height above the floor
+  function legCoords(body, feet, stance = { height: 50, x: 60, y: 45 }) {
+    const { height } = stance;
     const [x, y, z, roll, pitch, yaw] = body;
     const M = rotMatrix(roll, pitch, yaw);
     const c = [x, y, height + z];
     return LEGS.map(([sx, sy], i) => {
-      const p = [sx * (HALF_SIDE + spread) + feet[i][0], sy * (HALF_SIDE + spread) + feet[i][1], feet[i][2]];
+      const p = [sx * (HALF_SIDE + stance.x) + feet[i][0], sy * (HALF_SIDE + stance.y) + feet[i][1], feet[i][2]];
       const v = p.map((a, j) => a - c[j]);
       const b = [0, 1, 2].map(j => M[0][j] * v[0] + M[1][j] * v[1] + M[2][j] * v[2]);
       return [sx * (b[0] - sx * HALF_SIDE), sy * (b[1] - sy * HALF_SIDE), b[2]];
