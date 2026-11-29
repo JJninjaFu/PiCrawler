@@ -43,7 +43,9 @@ Phones only let a web page use the microphone over https, so the server also run
 
 Then allow the microphone when the page asks. Tapping the talk button on the plain http page shows these steps with a link. Everything else works the same on either page.
 
-The audio is 16 kHz mono, sent in small chunks while you hold the button, and played with `aplay` (the Robot HAT amp is the default sound device after SunFounder's `i2samp.sh`). The amp is switched on with `robot_hat`'s `enable_speaker` while someone talks and off after. If the phone stops sending for 1.5 s (locked, Wi-Fi gone) it hangs up.
+The audio is 16 kHz mono, sent in small chunks while talk is on, and played with `aplay` on the Robot HAT's sound card, which the server finds in `aplay -l` at startup.
+
+**No sound?** If `aplay -l` only lists `vc4hdmi` cards, the HAT's speaker driver isn't set up, and the server prints a big WARNING at startup (the phones say so too while someone talks). Fix it once on the Pi with `sudo robot_hat speaker setup` (older robot_hat versions: `sudo bash i2samp.sh` from SunFounder's robot-hat folder), then reboot. After the reboot `aplay -l` should show a `sndrpihifiberry` (or `googlevoicehat`) card. The amp is switched on with `robot_hat`'s `enable_speaker` while someone talks and off after. If the phone stops sending for 1.5 s (locked, Wi-Fi gone) it hangs up.
 
 Run it with `sudo` the same way you ran SunFounder's calibration (`examples/0_calibration.py`), because the servo offsets are saved in the home folder of whoever ran it (`~/.config/.picrawler.config`).
 

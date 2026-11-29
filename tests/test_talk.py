@@ -49,6 +49,28 @@ class TalkTest(unittest.TestCase):
         self.assertEqual(self.out.bytes, 2)
 
 
+class FindSpeakerTest(unittest.TestCase):
+    HDMI = """**** List of PLAYBACK Hardware Devices ****
+card 0: vc4hdmi0 [vc4-hdmi-0], device 0: MAI PCM i2s-hifi-0 [MAI PCM i2s-hifi-0]
+  Subdevices: 1/1
+  Subdevice #0: subdevice #0
+card 1: vc4hdmi1 [vc4-hdmi-1], device 0: MAI PCM i2s-hifi-0 [MAI PCM i2s-hifi-0]
+  Subdevices: 1/1
+"""
+
+    def test_only_hdmi_is_no_speaker(self):
+        self.assertIsNone(T.find_speaker(self.HDMI))
+        self.assertIsNone(T.find_speaker(""))
+
+    def test_finds_the_hat(self):
+        hat = self.HDMI + ("card 2: sndrpihifiberry [snd_rpi_hifiberry_dac], device 0: "
+                           "HifiBerry DAC HiFi pcm5102a-hifi-0 [HifiBerry DAC HiFi pcm5102a-hifi-0]\n")
+        self.assertEqual(T.find_speaker(hat), "plughw:CARD=sndrpihifiberry,DEV=0")
+        usb = self.HDMI + "card 3: Device [USB Audio Device], device 0: USB Audio [USB Audio]\n"
+        self.assertEqual(T.find_speaker(usb), "plughw:CARD=Device,DEV=0")
+        self.assertEqual(T.find_speaker(usb + hat), "plughw:CARD=sndrpihifiberry,DEV=0")
+
+
 class TalkHttpTest(unittest.TestCase):
     def setUp(self):
         self.ctl = C.Controller(C.FakeCrawler(), dry_run=True, log=lambda m: None).start()
@@ -75,6 +97,7 @@ class TalkHttpTest(unittest.TestCase):
         self.assertEqual(s["talking"], "JJ")
         self.assertTrue(s["can_talk"])
         self.assertEqual(s["https_port"], 8443)
+        self.assertIsNone(s["talk_note"])
         with self.assertRaises(urllib.error.HTTPError) as e:
             self.post("/api/talk/start", b"", "b", "Michael")
         self.assertEqual(e.exception.code, 409)

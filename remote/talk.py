@@ -2,17 +2,44 @@
 
 The phone sends 16 kHz mono 16-bit PCM in small chunks while the talk button
 is held. One phone talks at a time; the others see who is talking. Audio is
-played by piping it into ``aplay`` (the HAT's I2S amp is the default ALSA
-device after SunFounder's i2samp.sh), with the speaker amp switched on by
-robot_hat while someone talks.
+played by piping it into ``aplay`` on the HAT's I2S sound card (it shows up
+in ``aplay -l`` once SunFounder's speaker setup has run and the Pi has been
+rebooted), with the speaker amp switched on by robot_hat while someone talks.
 """
 
+import re
 import subprocess
 import threading
 import time
 
 RATE = 16000
 IDLE_STOP = 1.5     # s without audio from the talker -> hang up (phone locked, Wi-Fi gone)
+
+
+SPEAKER_SETUP = ("the Robot HAT speaker isn't set up: `aplay -l` only lists HDMI. "
+                 "Run `sudo robot_hat speaker setup` (older robot_hat: "
+                 "`sudo bash ~/robot-hat/i2samp.sh`), then reboot the Pi")
+
+
+def find_speaker(aplay_l):
+    """``aplay -l`` output -> ALSA device for the Robot HAT speaker, or None.
+
+    Prefers the HAT's own cards (hifiberry DAC, or Google voiceHAT on boards
+    with a mic), then any other card that isn't HDMI. Uses plughw so aplay
+    converts our 16 kHz mono to whatever the card wants."""
+    cards = re.findall(r"^card \d+: (\S+) \[([^\]]*)\], device (\d+):", aplay_l, re.M)
+    hat = [c for c in cards if re.search(r"hifiberry|voicehat|googlevoi", (c[0] + c[1]).lower())]
+    other = [c for c in cards if not re.search(r"hdmi", (c[0] + c[1]).lower())]
+    for cid, _, dev in hat + other:
+        return f"plughw:CARD={cid},DEV={dev}"
+    return None
+
+
+def list_cards():
+    try:
+        return subprocess.run(["aplay", "-l"], capture_output=True, text=True, timeout=5).stdout
+    except Exception:
+        return ""
 
 
 class Busy(Exception):
@@ -36,14 +63,16 @@ def _amp(on, log):
 class AplayOut:
     """Raw PCM into aplay on the Pi."""
 
-    def __init__(self, log=print):
+    def __init__(self, device=None, log=print):
+        self.device = device        # ALSA device (find_speaker), None = system default
         self.log = log
         self.proc = None
 
     def open(self):
         _amp(True, self.log)
+        dev = ["-D", self.device] if self.device else []
         self.proc = subprocess.Popen(
-            ["aplay", "-q", "-t", "raw", "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-B", "150000"],
+            ["aplay", "-q", *dev, "-t", "raw", "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-B", "150000"],
             stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
     def write(self, pcm):
@@ -82,8 +111,9 @@ class FakeOut:
 
 
 class Talk:
-    def __init__(self, out, log=print):
+    def __init__(self, out, log=print, note=None):
         self.out = out
+        self.note = note            # shown on the phones, e.g. the speaker isn't set up
         self.log = log
         self.lock = threading.Lock()
         self.who = None             # (client id, name) of the phone talking
