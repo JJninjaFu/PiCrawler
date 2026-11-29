@@ -1,6 +1,6 @@
 # Phone remote
 
-Drive Spidey from a phone browser: joystick to walk and turn, buttons for tricks, a speed slider, a big STOP, and the live camera. No app, nothing to install on the phone.
+Drive Spidey from a phone browser: a floating joystick (it appears under your thumb) to walk and turn, buttons for tricks, a speed slider, a big STOP, and the live camera. No app, nothing to install on the phone.
 
 ## Start it (on the Pi)
 
@@ -16,7 +16,7 @@ http://picrawler.local:8080
 http://192.168.1.42:8080
 ```
 
-Open one on any phone on the same Wi-Fi. Ctrl+C stops the server, and the robot sits down first.
+Open one on any phone on the same Wi-Fi. Sideways, the controls are on the left and the camera on the right; upright, the camera is on top. Ctrl+C stops the server, and the robot sits down first.
 
 Run it with `sudo` the same way you ran SunFounder's calibration (`examples/0_calibration.py`), because the servo offsets are saved in the home folder of whoever ran it (`~/.config/.picrawler.config`).
 
