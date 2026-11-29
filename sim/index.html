@@ -327,8 +327,7 @@ const labelTex = (() => {
   g.fill();
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.font = 'bold 50px sans-serif';
   g.fillText('Metal', 128, 92); g.fillText('Gear Pro', 128, 148);
-  g.fillStyle = '#141414'; g.fillRect(24, 172, 208, 60);
-  g.fillStyle = '#fff'; g.font = '30px sans-serif'; g.fillText('SunFounder', 128, 212);
+  g.font = 'italic 28px sans-serif'; g.fillText('SunFounder', 128, 208);
   const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; t.anisotropy = 4; return t;
 })();
 M.label = std(0xffffff, 0.5, 0, { map: labelTex });
@@ -499,7 +498,7 @@ const legMesh = LEGS.map((l, i) => {
  * procedural model above is shown. */
 body.traverse(o => { if (o.isMesh) o.userData.proc = true; });
 const CADM = {
-  alu: M.alu, screw: std(0x9a9ea4, 0.3, 1.0), horn: std(0xf2f0ea, 0.45, 0.0),
+  alu: M.alu, screw: std(0x9a9ea4, 0.3, 1.0), horn: std(0x161616, 0.45, 0.0),   // JJ's horns are black
   plastic: std(0xcfd2d4, 0.6, 0.0),
   vc: std(0xffffff, 0.55, 0.05, { vertexColors: true }), servo: std(0x151515, 0.5, 0.05),   // JJ's servos are black
 };
@@ -529,6 +528,18 @@ fetch('picrawler-model.bin').then(r => { if (!r.ok) throw new Error('model ' + r
       (j === 'y' ? lm.yawG : j === 'f' ? lm.femur : lm.tibia).add(m);
       if (j === 't' && ch.mat === 'alu') lm.cadTib = m;
     }
+  }
+  // red "Metal Gear Pro" labels on both broad faces of each servo (placed by the build script)
+  const labGeo = new THREE.PlaneGeometry(19, 19);
+  for (const lb of meta.labels || []) {
+    const u = new THREE.Vector3(...lb.u), n = new THREE.Vector3(...lb.n), c = new THREE.Vector3(...lb.c);
+    const parent = lb.link === 'body' ? body : (lm => ({ y: lm.yawG, f: lm.femur, t: lm.tibia })[lb.link[1]])(legMesh[+lb.link[0]]);
+    [1, -1].forEach(sd => {
+      const z = n.clone().multiplyScalar(sd), x = u.clone().multiplyScalar(sd), y = new THREE.Vector3().crossVectors(z, x);
+      const m = new THREE.Mesh(labGeo, M.label);
+      m.matrix.makeBasis(x, y, z).setPosition(c.clone().addScaledVector(z, lb.half + 0.1));
+      m.matrixAutoUpdate = false; parent.add(m);
+    });
   }
   body.traverse(x => { if (x.userData.proc) x.visible = false; });
   cadLoaded = true;
