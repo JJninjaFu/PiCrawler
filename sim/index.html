@@ -309,7 +309,7 @@ const fine = new THREE.GridHelper(600, 60, 0x383734, 0x2b2a28); fine.position.y 
  * constants; bracket outlines are approximations from JJ's photos. */
 const std = (c, r, m, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: r, metalness: m }, o));
 const M = {
-  alu: std(0xc4c8cd, 0.32, 1.0), aluDark: std(0xa3a8ae, 0.4, 1.0),
+  alu: std(0xd3d6da, 0.42, 0.6), aluDark: std(0xa3a8ae, 0.4, 1.0),
   servo: std(0x141414, 0.55, 0.05), horn: std(0xe9e7e1, 0.5, 0.0), screw: std(0x8d9096, 0.3, 0.9),
   pcbGreen: std(0x1d6b3c, 0.6, 0.05), pcbBlack: std(0x1b1d20, 0.55, 0.05), pcbBlue: std(0x1f4ea6, 0.55, 0.05),
   chip: std(0x111111, 0.4, 0.1), port: std(0xc7c9cc, 0.3, 0.9), header: std(0x0d0d0d, 0.6, 0),
@@ -489,6 +489,51 @@ const legMesh = LEGS.map((l, i) => {
   return { root, yawG, femur, tibia, foot, tibParts };
 });
 
+/* ---------- CAD model ----------
+ * picrawler-model.bin is the full PiCrawler assembly (plates, brackets,
+ * servos, horns, screws, Pi 5, Robot HAT, camera, HC-SR04, battery) from the
+ * MIT-licensed FreeCAD model in SpiritualCreations42/PiCrawler-Upgrades,
+ * tessellated and split per link by sim/tools/ (see MODEL-LICENSE.txt). Each chunk is
+ * already in its link's local frame, so it drops into the same groups the
+ * leg chain animates. Until it loads (or if it fails) the simple
+ * procedural model above is shown. */
+body.traverse(o => { if (o.isMesh) o.userData.proc = true; });
+const CADM = {
+  alu: M.alu, screw: std(0x9a9ea4, 0.3, 1.0), horn: std(0xf2f0ea, 0.45, 0.0),
+  plastic: std(0xcfd2d4, 0.6, 0.0),
+  vc: std(0xffffff, 0.55, 0.05, { vertexColors: true }), servo: std(0x151515, 0.5, 0.05),   // JJ's servos are black
+};
+let cadLoaded = false;
+fetch('picrawler-model.bin').then(r => { if (!r.ok) throw new Error('model ' + r.status); return r.arrayBuffer(); }).then(buf => {
+  const dv = new DataView(buf), jl = dv.getUint32(0, true);
+  const meta = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, jl)));
+  let o = 4 + jl;
+  const s2l = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  const lut = new Float32Array(256).map((_, i) => s2l(i));
+  for (const ch of meta.chunks) {
+    const q = new Int16Array(buf, o, ch.n * 3); o += ch.n * 6;
+    const pos = new Float32Array(ch.n * 3); for (let i = 0; i < pos.length; i++) pos[i] = q[i] / meta.q;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    if (ch.vc) {
+      const c8 = new Uint8Array(buf, o, ch.n * 3); o += ch.n * 3; o += (4 - (o % 4)) % 4;
+      const col = new Float32Array(ch.n * 3); for (let i = 0; i < col.length; i++) col[i] = lut[c8[i]];
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    }
+    o += (4 - (o % 4)) % 4;
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, CADM[ch.mat] || M.alu); m.castShadow = true; m.receiveShadow = true;
+    if (ch.link === 'body') body.add(m);
+    else {
+      const lm = legMesh[+ch.link[0]], j = ch.link[1];
+      (j === 'y' ? lm.yawG : j === 'f' ? lm.femur : lm.tibia).add(m);
+      if (j === 't' && ch.mat === 'alu') lm.cadTib = m;
+    }
+  }
+  body.traverse(x => { if (x.userData.proc) x.visible = false; });
+  cadLoaded = true;
+}).catch(e => console.warn('CAD model not loaded, using the simple model:', e.message));
+
 function drawRobot() {
   body.position.copy(W3(R.x, R.y, S.height));
   body.rotation.y = R.yaw;
@@ -500,6 +545,7 @@ function drawRobot() {
     m.femur.rotation.z = a.femur_pitch * Math.PI / 180;
     m.tibia.rotation.z = -(180 - a.knee) * Math.PI / 180;
     m.foot.material = R.bad[i] ? M.bad : M.rubber;
+    if (m.cadTib) m.cadTib.material = R.bad[i] ? M.bad : M.alu;
   });
 }
 
@@ -661,7 +707,7 @@ requestAnimationFrame(frame);
 
 /* Test hook: __sim.sim(seconds, cmd) steps headless; __sim.frame() renders. */
 window.__sim = {
-  R, S, LEGS, BODY, cam, GAITS, L, setMode, homeFeet, solveLegs, toggleGait, startWave,
+  R, S, LEGS, BODY, cam, get cadLoaded() { return cadLoaded; }, GAITS, L, setMode, homeFeet, solveLegs, toggleGait, startWave,
   sim(sec, cmd = { fwd: 0, str: 0, turn: 0 }) { for (let t = 0; t < sec; t += 1 / 60) step(1 / 60, typeof cmd === 'function' ? cmd(t) : cmd); },
   frame() { placeCamera(1); drawRobot(); renderer.render(scene, camera); },
 };

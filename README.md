@@ -32,8 +32,8 @@ sudo reboot
 - **Joints**: one slider per servo in SunFounder's alpha/beta/gamma, limited to the library's ranges. "Copy angles" copies all 12 as JSON.
 - The Angles panel shows each leg's servo angles live; red means past a servo limit or out of reach.
 - `sim/leg.js` is a port of `leg.py`. **Change both together**: `tests/test_leg_js.py` runs the JS under Node and checks it against the Python (skipped without Node).
-- The model is built from the real parts: silver aluminium plates and brackets, black SunFounder "Metal Gear Pro" servos, Pi + Robot HAT, 2 x 18650 holder, HC-SR04 and camera at the front. Bracket outlines are approximations from photos of the parts.
-- Guesses to check on the real robot: hip spacing (`BODY`, 77 mm square from SunFounder's `LENGTH_SIDE`), leg order (RF, LF, LR, RR like SunFounder's library) and which way positive gamma turns.
+- The robot model is the full PiCrawler CAD assembly (plates, brackets, servos, horns, screws, Pi 5, Robot HAT, camera, HC-SR04, battery) from the MIT-licensed FreeCAD model in [SpiritualCreations42/PiCrawler-Upgrades](https://github.com/SpiritualCreations42/PiCrawler-Upgrades), converted to `sim/picrawler-model.bin` (1.8 MB gzipped) by `sim/tools/`. Each part rides the joint it is bolted to, so the legs move like the real robot. The CAD confirms SunFounder's leg lengths (coxa 32.7, femur 48.2, tibia 77.3 mm) and the 77 mm hip square. If the file fails to load, a simple built-in model is shown.
+- Still to check on the real robot: leg order (RF, LF, LR, RR like SunFounder's library) and which way positive gamma turns.
 - Test hook: `window.__sim.sim(seconds, {fwd, str, turn})` steps headless, `__sim.frame()` renders.
 
 ## Tests
