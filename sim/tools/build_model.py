@@ -31,6 +31,11 @@ def to3(v):   # CAD (x back, y right, z up) -> body three (x right, y up, z back
     return np.stack([v[:, 1] - cy, v[:, 2] - ZH, v[:, 0] - cx], 1)
 
 
+# JJ's Robot HAT is a white board; the CAD draws it black on top, green underneath.
+hat = by['Robohat']; tz = hat['pos'].reshape(-1, 3, 3)[:, :, 2].mean(1)
+board = (tz > 140.5) & (tz < 142.4) & ((hat['tcol'] == (14, 14, 14)).all(1) | (hat['tcol'] == (0, 128, 0)).all(1))
+hat['tcol'] = hat['tcol'].copy(); hat['tcol'][board] = (236, 236, 232)
+
 for p in P: p['p3'] = to3(p['pos'])
 c3 = lambda n: by[n]['p3'].mean(0)
 UP = np.array([0, 1.0, 0])
@@ -120,6 +125,41 @@ for p in P:
     if mat in ('vc', 'servo'):
         ch['c'].append(np.repeat(p['tcol'], 3, axis=0))
 
+# Red "Metal Gear Pro" label on both broad faces of every servo, in link-local coords.
+labels = []
+for p in P:
+    lab = p['label']
+    if material(lab) != 'servo': continue
+    a = assign.get(lab)
+    if a is None: link, v = 'body', p['p3']
+    else:
+        O, Rm = frames[a[0]][a[1]]; v = (p['p3'] - O) @ Rm.T; link = f'{SIM[a[0]]}{a[1][0]}'
+    c0 = v.mean(0); w, ax = np.linalg.eigh(np.cov((v - c0).T))
+    n = ax[:, 0]                              # thinnest direction = the broad faces' normal
+    e1 = np.cross(n, [0, 1, 0] if abs(n[1]) < 0.9 else [1, 0, 0]); e1 /= np.linalg.norm(e1); e2 = np.cross(n, e1)
+    q = np.stack([(v - c0) @ e1, (v - c0) @ e2], 1)
+    best = None
+    for t in np.radians(np.arange(0, 180, 1.0)):      # min-area rectangle in the face plane
+        r = q @ np.array([[np.cos(t), -np.sin(t)], [np.sin(t), np.cos(t)]])
+        lo2, hi2 = r.min(0), r.max(0); ar = np.prod(hi2 - lo2)
+        if best is None or ar < best[0]: best = (ar, t, lo2, hi2)
+    _, t, lo2, hi2 = best
+    d1 = np.cos(t) * e1 + np.sin(t) * e2; d2 = -np.sin(t) * e1 + np.cos(t) * e2
+    if hi2[1] - lo2[1] > hi2[0] - lo2[0]: d1, d2, lo2, hi2 = d2, d1, lo2[::-1], hi2[::-1]
+    m2 = (lo2 + hi2) / 2
+    wn = (v - c0) @ n
+    ax = np.stack([d1, d2, n]); lo = np.array([lo2[0], lo2[1], wn.min()]); hi = np.array([hi2[0], hi2[1], wn.max()])
+    ctr = c0 + m2[0] * d1 + m2[1] * d2 + (wn.min() + wn.max()) / 2 * n
+    # text reads upright with "up" toward the servo's output spline, which sits on the nearest joint
+    if a is None: tf = lambda x: x
+    else: tf = lambda x, O=O, Rm=Rm: (x - O) @ Rm.T
+    J = min((tf(c3(m[k])) for k in HIPS for m in (HIPS, KNEE, ANK)), key=lambda j: np.linalg.norm(j - ctr))
+    up = d2 if np.dot(J - ctr, d2) > 0 else -d2
+    ax = np.stack([np.cross(up, n), up, n])
+    labels.append({'link': link, 'c': ctr.round(2).tolist(), 'u': ax[0].round(4).tolist(), 'n': ax[2].round(4).tolist(),
+                   'half': round(float(hi[2] - lo[2]) / 2, 2), 'len': round(float(hi[0] - lo[0]), 2), 'hgt': round(float(hi[1] - lo[1]), 2)})
+print('labels', len(labels), labels[0], file=sys.stderr)
+
 Q = 40.0   # quantisation: 1/40 mm
 head, blobs = [], []
 for (link, mat), ch in sorted(chunks.items()):
@@ -133,7 +173,7 @@ for (link, mat), ch in sorted(chunks.items()):
         b += c + b'\0' * ((-len(c)) % 4); ent['vc'] = 1
     b += b'\0' * ((-len(b)) % 4)
     head.append(ent); blobs.append(b)
-meta = {'q': Q, 'chunks': head,
+meta = {'q': Q, 'chunks': head, 'labels': labels,
         'src': 'SpiritualCreations42/PiCrawler-Upgrades PiCrawler.FCStd (MIT)'}
 js = json.dumps(meta, separators=(',', ':')).encode()
 js += b' ' * ((-len(js)) % 4)
