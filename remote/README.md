@@ -37,7 +37,7 @@ JJ and Michael can both open it at the same time. Both see the camera and both c
 
 - The newest command wins. A trick button cancels a walk, and pushing the stick cancels a trick.
 - STOP from either phone always works, and it holds: a phone that was already holding the stick has to let go and push again to keep walking. That phone's screen says who stopped it.
-- The page asks "Who's driving?" the first time (JJ, Michael, or type a name). Tap the phones count in the top bar to change it. The bottom of the video shows who sent the last command by name.
+- The page asks "Who's driving?" the first time and each person types their name, so you always know who drove. Tap the phones count in the top bar to change it. The bottom of the video shows who sent the last command by name.
 
 ## Safety
 
