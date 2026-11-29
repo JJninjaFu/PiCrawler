@@ -25,6 +25,17 @@ sudo reboot
 - `to_servo` / `from_servo` convert to and from SunFounder's `(alpha, beta, gamma)` servo angles, and `servo_in_limits` checks the library's limits.
 - `LegGeometry` holds the segment lengths. The defaults (coxa 33, femur 48, tibia 78 mm) are SunFounder's constants; measure the real robot to confirm.
 
+## 3D simulator
+`sim/index.html` is a browser simulator (three.js r128 from cdnjs, no build step). Live at https://jjninjafu.github.io/PiCrawler/sim/ once GitHub Pages is on (Settings > Pages > Deploy from a branch > `main`, `/ (root)`). Locally: `python3 -m http.server` in the repo root, then open http://localhost:8000/sim/ (`file://` won't load `leg.js`).
+
+- **Walk**: left stick (or WASD, gamepad left stick) moves and strafes, right stick (Q/E, arrows, gamepad right stick) turns. Creep (one leg at a time) or Trot (diagonal pairs), Wave, and a Demo that drives itself. Settings has body height, foot spread, stride, turn, lift and cycle time.
+- **Joints**: one slider per servo in SunFounder's alpha/beta/gamma, limited to the library's ranges. "Copy angles" copies all 12 as JSON.
+- The Angles panel shows each leg's servo angles live; red means past a servo limit or out of reach.
+- `sim/leg.js` is a port of `leg.py`. **Change both together**: `tests/test_leg_js.py` runs the JS under Node and checks it against the Python (skipped without Node).
+- The model is built from the real parts: silver aluminium plates and brackets, black SunFounder "Metal Gear Pro" servos, Pi + Robot HAT, 2 x 18650 holder, HC-SR04 and camera at the front. Bracket outlines are approximations from photos of the parts.
+- Guesses to check on the real robot: hip spacing (`BODY`, 77 mm square from SunFounder's `LENGTH_SIDE`), leg order (RF, LF, LR, RR like SunFounder's library) and which way positive gamma turns.
+- Test hook: `window.__sim.sim(seconds, {fwd, str, turn})` steps headless, `__sim.frame()` renders.
+
 ## Tests
 No hardware needed: `python3 -m unittest` (or `pytest`) from the repo root.
 
