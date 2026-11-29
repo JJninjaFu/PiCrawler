@@ -10,6 +10,7 @@ Drive Spidey from a phone browser: two floating sticks (each appears under your 
   - *smooth* (default) is our own gait (`src/picrawler_app/gait.py`, ported from the sim). It can strafe and rotate at once. One foot is up at a time (creep): right rear, right front, left rear, left front. The body sways to keep its weight over the three feet on the ground (left while the right feet step, right while the left feet step, and forward/back a little), and it leans in before the first step and back to centre after the last.
   - *classic* is SunFounder's built-in forward/back/turn moves, as before. They can't strafe, so a sideways push turns. Use it if smooth misbehaves.
 - **speed** is gentle (40) at start. In smooth mode it sets the step rhythm: 20 is 3.2 s per full cycle of all four legs, 100 is 2.0 s. Strides are 70 mm forward, 60 mm back and 40 mm sideways at full stick.
+- **🎤 hold to talk** plays your voice through the robot's speaker while you hold it. One phone talks at a time; the others see who. It only works on the secure page, see below.
 - **Our dances** (Groove, Twist, Hula, Headbang, Tap dance, Wave combo, Victory, Full routine) come after SunFounder's tricks. They play through the same 50 Hz rate-limited servo path as smooth mode, and the speed slider sets their tempo: 40 plays them at about two thirds of their designed pace, 100 at 1.2x. Preview them in the sim first (Dance button).
 - **colours: fixed / raw** swaps red and blue in the camera feed. Fixed is the default because the feed came out blue on the robot.
 
@@ -29,6 +30,17 @@ http://192.168.1.42:8080
 
 Open one on any phone on the same Wi-Fi. Sideways, the controls are on the left and the camera on the right; upright, the camera is on top. Ctrl+C stops the server, and the robot sits down first.
 
+### Talk button: the secure page (one time per phone)
+
+Phones only let a web page use the microphone over https, so the server also runs a secure copy of the page on port 8443 (it prints the address, for example `https://picrawler.local:8443`). The robot signs its own certificate (made once with `openssl` and kept in `~/.config/spidey-remote/`), so the first time each phone opens it you get a "not private" warning:
+
+- **iPhone (Safari):** tap **Show Details**, then **visit this website**, then **Visit Website** again.
+- **Android (Chrome):** tap **Advanced**, then **Proceed to ...**.
+
+Then allow the microphone when the page asks. Tapping the talk button on the plain http page shows these steps with a link. Everything else works the same on either page.
+
+The audio is 16 kHz mono, sent in small chunks while you hold the button, and played with `aplay` (the Robot HAT amp is the default sound device after SunFounder's `i2samp.sh`). The amp is switched on with `robot_hat`'s `enable_speaker` while someone talks and off after. If the phone stops sending for 1.5 s (locked, Wi-Fi gone) it hangs up.
+
 Run it with `sudo` the same way you ran SunFounder's calibration (`examples/0_calibration.py`), because the servo offsets are saved in the home folder of whoever ran it (`~/.config/.picrawler.config`).
 
 Options:
@@ -41,6 +53,8 @@ Options:
 | `--no-sit` | Don't sit down when the server stops |
 | `--no-swap-rb` | Start with camera colours raw (no red/blue swap) |
 | `--ev 0.5` | Camera brightness in stops, -2 to 2 |
+| `--https-port 8443` | Secure port for the talk button (`0` turns it off) |
+| `--no-talk` | No talk button |
 
 If the `picrawler` library isn't installed, it falls back to dry run on its own and says so.
 
@@ -73,7 +87,8 @@ W/S or up/down for forward and back, A/D sideways, Q/E or left/right to rotate, 
 - `../src/picrawler_app/gait.py` the strafe/rotate gait (`../tests/test_gait.py` checks every stick combination stays reachable and inside the servo limits)
 - `tricks.py` plays our dances (`../src/picrawler_app/moves.py`) on the robot thread
 - `static/index.html` the phone page
-- `../tests/test_remote.py` hardware-free tests (`python3 -m unittest`)
+- `talk.py` the talk button: one talker at a time, phone audio into `aplay`
+- `../tests/test_remote.py`, `../tests/test_talk.py` hardware-free tests (`python3 -m unittest`)
 
 ## What has and hasn't been tested
 
@@ -84,4 +99,5 @@ Not tested on the robot yet:
 - Smooth mode. First time: keep a hand near it, start at speed 40, and try each direction slowly. If a leg looks wrong, press STOP and switch to classic.
 - The camera colour swap and exposure change (red/blue swapped in our encoder; exposure through `Vilib.set_controls`).
 - The battery voltage thresholds.
+- The talk button on the real speaker, and on iPhone Safari with the self-signed certificate (tested only in headless Chromium with a fake mic).
 - Our dances. First time: speed 20 or 40, one move at a time, hand near the robot. The stability check assumes the weight is centred on the body; if it tips toward a lifted leg, `SHIFT` in `moves.py` (how far the body leans first) is the number to raise.
