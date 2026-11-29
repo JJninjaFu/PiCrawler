@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>PiCrawler Sim</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;800&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans+Condensed:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--yel:#f5b800;--org:#ff6b1a;--bg:#16181b;--panel:rgba(28,31,35,.92);--line:#3a3f46;--txt:#e9e6df;--dim:#9aa0a8;--bad:#ff4d4d}
+[hidden]{display:none!important}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--txt);font:14px 'IBM Plex Sans Condensed',system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas#view{position:fixed;inset:0;width:100%;height:100%;display:block}
+.bar{position:fixed;top:0;left:0;right:0;display:flex;gap:6px;align-items:center;padding:calc(8px + env(safe-area-inset-top)) 10px 8px;pointer-events:none;flex-wrap:wrap}
+.bar>*{pointer-events:auto}
+h1{font:800 22px 'Big Shoulders Display',sans-serif;letter-spacing:.04em;margin:0 8px 0 0;color:var(--yel);text-transform:uppercase}
+button{font:600 14px 'IBM Plex Sans Condensed',sans-serif;color:var(--txt);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:40px;cursor:pointer}
+button.on{background:var(--yel);color:#111;border-color:var(--yel)}
+button:active{transform:translateY(1px)}
+.panel{position:fixed;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px}
+#readout{top:calc(64px + env(safe-area-inset-top));left:10px;font:12px 'IBM Plex Mono',monospace;pointer-events:none;padding:8px}
+#readout table{border-collapse:collapse}
+#readout td,#readout th{padding:1px 6px;text-align:right}
+#readout th{color:var(--dim);font-weight:400}
+#readout td.bad{color:var(--bad);font-weight:600}
+#readout .lg{color:var(--yel);text-align:left}
+#readout .note{color:var(--dim);margin-top:4px;white-space:nowrap}
+#side{top:calc(64px + env(safe-area-inset-top));right:10px;width:300px;max-height:calc(100% - 84px);overflow:auto;touch-action:pan-y}
+#side h2{font:700 16px 'Big Shoulders Display',sans-serif;letter-spacing:.05em;margin:6px 0;color:var(--org);text-transform:uppercase}
+.row{display:grid;grid-template-columns:52px 1fr 48px;align-items:center;gap:6px;margin:4px 0}
+.row label{color:var(--dim);font-size:13px}
+.row output{font:12px 'IBM Plex Mono',monospace;text-align:right}
+.row output.bad{color:var(--bad)}
+input[type=range]{width:100%;height:28px;accent-color:var(--yel);touch-action:pan-y}
+.btns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.stick{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom));width:140px;height:140px;border-radius:50%;background:rgba(28,31,35,.55);border:2px solid var(--line);touch-action:none}
+.stick .nub{position:absolute;left:50%;top:50%;width:58px;height:58px;margin:-29px;border-radius:50%;background:var(--yel);opacity:.85}
+.stick span{position:absolute;bottom:-20px;width:100%;text-align:center;color:var(--dim);font-size:12px}
+#stickL{left:18px}#stickR{right:18px}
+#acts{position:fixed;bottom:calc(30px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;gap:8px}
+#acts button{min-width:76px;min-height:52px;font-size:16px}
+#help{position:fixed;bottom:calc(6px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);color:var(--dim);font-size:11px;white-space:nowrap;pointer-events:none}
+#err{position:fixed;inset:30% 10% auto;background:#400;color:#fff;padding:16px;border-radius:10px}
+@media (max-width:720px){
+  h1{font-size:18px}
+  button{padding:6px 9px;min-height:36px}
+  #side{left:8px;right:8px;width:auto;top:auto;bottom:8px;max-height:46%}
+  #readout{font-size:10px;left:6px}
+  .stick{width:120px;height:120px}
+  #acts{bottom:calc(150px + env(safe-area-inset-bottom))}
+  #acts button{min-width:64px;min-height:46px;font-size:14px}
+  #help{display:none}
+}
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div class="bar">
+  <h1>PiCrawler Sim</h1>
+  <button id="mWalk" class="on">Walk</button>
+  <button id="mJoint">Joints</button>
+  <button id="bDemo">Demo</button>
+  <button id="bSet">Settings</button>
+  <button id="bInfo">Angles</button>
+</div>
+<div id="readout" class="panel"></div>
+<div id="side" class="panel" hidden></div>
+<div id="stickL" class="stick"><div class="nub"></div><span>move</span></div>
+<div id="stickR" class="stick"><div class="nub"></div><span>turn</span></div>
+<div id="acts"><button id="bGait">Creep</button><button id="bWave">Wave</button></div>
+<div id="help">WASD move, Q/E or arrows turn, drag to orbit, wheel or pinch to zoom, gamepad works too</div>
+<div id="err" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="leg.js"></script>
+<script>
+'use strict';
+window.addEventListener('error', e => { const el = document.getElementById('err'); el.hidden = false; el.textContent = 'Error: ' + e.message; });
+if (!window.THREE) throw new Error('three.js did not load (check your connection)');
+const L = window.PiLeg, G = L.DEFAULT;
+const $ = id => document.getElementById(id);
+
+/* ---------- robot description ----------
+ * Body frame (mm): +X right, +Y forward, +Z up, origin at the body centre in
+ * the plane of the hip yaw axes. World frame is the same with Z = 0 on the
+ * ground. Each leg's frame (the one leg.js uses) is mirrored onto the body:
+ *   bodyX = mountX + sx * legX,  bodyY = mountY + sy * legY,  bodyZ = legZ
+ * so leg +x points out sideways, leg +y points away from the body centre
+ * (forward for front legs), and hip yaw 45 (SunFounder gamma 0) is the
+ * diagonal. Mount spacing is an estimate: measure the robot and fix BODY.
+ * Leg order follows SunFounder's Picrawler: right front, left front,
+ * left rear, right rear (also unverified on our robot). */
+const BODY = { halfW: 40, halfL: 50 };
+const LEGS = [
+  { name: 'RF', sx: 1, sy: 1 }, { name: 'LF', sx: -1, sy: 1 },
+  { name: 'LR', sx: -1, sy: -1 }, { name: 'RR', sx: 1, sy: -1 },
+];
+LEGS.forEach(l => { l.mx = l.sx * BODY.halfW; l.my = l.sy * BODY.halfL; });
+
+const S = {               // settings (Settings panel)
+  height: 50,             // hip axis above the ground, mm
+  spread: 45,             // home foot at (spread, spread) in each leg frame
+  stride: 40,             // full stride length at full stick, mm
+  turnDeg: 16,            // body turn per stance at full stick, degrees
+  lift: 20,               // foot lift in swing, mm
+  cycle: 1.6,             // seconds per gait cycle
+};
+const GAITS = {
+  creep: { duty: 0.75, off: [0.75, 0.25, 0.5, 0], label: 'Creep' }, // swings RF, LR, LF, RR
+  trot:  { duty: 0.5,  off: [0.5, 0, 0.5, 0], label: 'Trot' },      // diagonal pairs
+};
+
+/* ---------- state ---------- */
+const R = {
+  x: 0, y: 0, yaw: 0, phase: 0, gait: 'creep', mode: 'walk', demo: false, demoT: 0,
+  idle: 0, wave: 0,
+  feet: [], swing: [], start: [], bad: [false, false, false, false],
+  ang: LEGS.map(() => ({ hip_yaw: 45, femur_pitch: 0, knee: 90 })),
+  servo: LEGS.map(() => [0, 0, 0]),
+};
+
+const rot = (a, x, y) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+function bodyToWorld(px, py, bx = R.x, by = R.y, yaw = R.yaw) { const [u, v] = rot(yaw, px, py); return [bx + u, by + v]; }
+function worldToBody(wx, wy) { return rot(-R.yaw, wx - R.x, wy - R.y); }
+const homeBody = l => [l.mx + l.sx * S.spread, l.my + l.sy * S.spread];
+function legToBody(l, p) { return [l.mx + l.sx * p[0], l.my + l.sy * p[1], p[2]]; }
+function bodyToLeg(l, b) { return [l.sx * (b[0] - l.mx), l.sy * (b[1] - l.my), b[2]]; }
+
+function homeFeet() {
+  R.feet = LEGS.map(l => { const [wx, wy] = bodyToWorld(...homeBody(l)); return [wx, wy, 0]; });
+  R.swing = LEGS.map(() => false);
+  R.start = R.feet.map(f => f.slice());
+}
+homeFeet();
+
+/* ---------- gait ---------- */
+function commandSpeeds(cmd) {
+  const g = GAITS[R.gait], tSt = g.duty * S.cycle;
+  let m = Math.hypot(cmd.fwd, cmd.str, cmd.turn);
+  const k = m > 1 ? 1 / m : 1;
+  return { vx: cmd.str * k * S.stride / tSt, vy: cmd.fwd * k * S.stride / tSt, w: -cmd.turn * k * (S.turnDeg * Math.PI / 180) / tSt, tSt };
+}
+
+function stepGait(dt, cmd) {
+  const g = GAITS[R.gait];
+  const sp = commandSpeeds(cmd);
+  const moving = Math.hypot(cmd.fwd, cmd.str, cmd.turn) > 0.05;
+  R.idle = moving ? 0 : R.idle + dt;
+  // keep stepping for one cycle after the stick lets go so the feet settle home
+  if (R.idle > S.cycle && !R.swing.some(Boolean)) return;
+  R.phase = (R.phase + dt / S.cycle) % 1;
+  R.yaw += sp.w * dt;
+  const [dx, dy] = rot(R.yaw, sp.vx * dt, sp.vy * dt);
+  R.x += dx; R.y += dy;
+  LEGS.forEach((l, i) => {
+    const p = (R.phase + g.off[i]) % 1;
+    const inSwing = p >= g.duty;
+    if (inSwing && !R.swing[i]) R.start[i] = R.feet[i].slice();
+    R.swing[i] = inSwing;
+    if (!inSwing) { R.feet[i][2] = 0; return; }
+    const s = (p - g.duty) / (1 - g.duty);
+    const tLeft = (1 - s) * (1 - g.duty) * S.cycle;
+    // body pose at touchdown, assuming the command holds
+    const yawT = R.yaw + sp.w * tLeft;
+    const [ox, oy] = rot(R.yaw + sp.w * tLeft / 2, sp.vx * tLeft, sp.vy * tLeft);
+    // land ahead of home by half a stance so the stance straddles home
+    const h = homeBody(l), half = sp.tSt / 2;
+    const [hx, hy] = rot(sp.w * half, h[0], h[1]);
+    const [tx, ty] = bodyToWorld(hx + sp.vx * half, hy + sp.vy * half, R.x + ox, R.y + oy, yawT);
+    const e = s * s * (3 - 2 * s);
+    const a = R.start[i];
+    R.feet[i] = [a[0] + (tx - a[0]) * e, a[1] + (ty - a[1]) * e, S.lift * Math.sin(Math.PI * Math.min(1, s * 1.15))];
+  });
+}
+
+/* Solve every leg from the world foot positions. */
+function solveLegs() {
+  LEGS.forEach((l, i) => {
+    const [bx, by] = worldToBody(R.feet[i][0], R.feet[i][1]);
+    let p = bodyToLeg(l, [bx, by, R.feet[i][2] - S.height]);
+    if (i === 0 && R.wave > 0) {   // wave: RF foot up in front, waving side to side
+      const t = R.wave, k = Math.min(1, t * 3, (WAVE_T - t) * 3);
+      const wp = [40, 75 + 15 * Math.sin(t * 9), 35];
+      p = p.map((v, j) => v + (wp[j] - v) * k);
+    }
+    try {
+      R.ang[i] = L.ik(p[0], p[1], p[2]);
+      R.bad[i] = false;
+    } catch (e) {
+      if (!(e instanceof L.Unreachable)) throw e;
+      R.bad[i] = true; // keep the last good angles
+    }
+    R.servo[i] = L.toServo(R.ang[i]);
+  });
+}
+const WAVE_T = 2.4;
+
+/* ---------- input ---------- */
+const keys = {};
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT') return;
+  keys[e.code] = true;
+  if (e.code === 'KeyG') toggleGait();
+  if (e.code === 'KeyF') startWave();
+});
+addEventListener('keyup', e => { keys[e.code] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+function makeStick(el) {
+  const st = { x: 0, y: 0, id: null };
+  const nub = el.querySelector('.nub');
+  const set = (cx, cy) => {
+    const r = el.getBoundingClientRect(), rad = r.width / 2;
+    let dx = (cx - r.left - rad) / (rad * 0.7), dy = (cy - r.top - rad) / (rad * 0.7);
+    const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
+    st.x = dx; st.y = -dy;
+    nub.style.transform = `translate(${dx * rad * 0.7}px,${dy * rad * 0.7}px)`;
+  };
+  el.addEventListener('pointerdown', e => { st.id = e.pointerId; el.setPointerCapture(e.pointerId); set(e.clientX, e.clientY); e.preventDefault(); });
+  el.addEventListener('pointermove', e => { if (e.pointerId === st.id) set(e.clientX, e.clientY); });
+  const up = e => { if (e.pointerId !== st.id) return; st.id = null; st.x = st.y = 0; nub.style.transform = ''; };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  return st;
+}
+const stickL = makeStick($('stickL')), stickR = makeStick($('stickR'));
+let padWas = {};
+const dz = v => Math.abs(v) < 0.15 ? 0 : v;
+
+function readInput(dt) {
+  const k = c => keys[c] ? 1 : 0;
+  const cmd = {
+    fwd: stickL.y + k('KeyW') - k('KeyS') + k('ArrowUp') - k('ArrowDown'),
+    str: stickL.x + k('KeyD') - k('KeyA'),
+    turn: stickR.x + k('KeyE') - k('KeyQ') + k('ArrowRight') - k('ArrowLeft'),
+  };
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (const p of pads) {
+    if (!p) continue;
+    cmd.fwd -= dz(p.axes[1] || 0); cmd.str += dz(p.axes[0] || 0); cmd.turn += dz(p.axes[2] || 0);
+    const b = i => p.buttons[i] && p.buttons[i].pressed;
+    if (b(0) && !padWas[0]) startWave();
+    if (b(1) && !padWas[1]) toggleGait();
+    padWas = { 0: b(0), 1: b(1) };
+    break;
+  }
+  if (R.demo) {
+    R.demoT += dt;
+    const t = R.demoT % 14;   // forward, turn right, strafe left, turn back, trot circle
+    if (t < 4) Object.assign(cmd, { fwd: 1, str: 0, turn: 0 });
+    else if (t < 6.5) Object.assign(cmd, { fwd: 0, str: 0, turn: 1 });
+    else if (t < 9) Object.assign(cmd, { fwd: 0, str: -1, turn: 0 });
+    else Object.assign(cmd, { fwd: 0.7, str: 0, turn: -0.5 });
+  }
+  for (const c in cmd) cmd[c] = Math.max(-1, Math.min(1, cmd[c]));
+  return cmd;
+}
+
+/* ---------- three.js scene (1 unit = 1 mm; three is Y up) ---------- */
+const W3 = (x, y, z) => new THREE.Vector3(x, z, -y);   // world (X, Y, Z up) -> three
+const canvas = $('view');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1d2024);
+scene.fog = new THREE.Fog(0x1d2024, 900, 2600);
+const camera = new THREE.PerspectiveCamera(45, 1, 5, 6000);
+scene.add(new THREE.HemisphereLight(0xdfe7ff, 0x2a2622, 0.65));
+const sun = new THREE.DirectionalLight(0xffffff, 0.85);
+sun.castShadow = true; sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left: -250, right: 250, top: 250, bottom: -250, near: 10, far: 1500 });
+scene.add(sun, sun.target);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.MeshStandardMaterial({ color: 0x3b3a37, roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const grid = new THREE.GridHelper(6000, 120, 0x5a5850, 0x4a4944); grid.position.y = 0.2; scene.add(grid);
+const fine = new THREE.GridHelper(600, 60, 0x55534c, 0x45443f); fine.position.y = 0.3; scene.add(fine);
+
+const mat = (c, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.6, metalness: 0.1 }, o));
+const M = { body: mat(0x2b2f35), top: mat(0xf5b800), servo: mat(0x1a1c1f), femur: mat(0xd9d4c7), tibia: mat(0xff6b1a), joint: mat(0xf5b800), bad: mat(0xff3030, { emissive: 0x550000 }) };
+
+const body = new THREE.Group(); scene.add(body);
+function addBox(w, h, d, m, x, y, z) {
+  const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+  b.position.set(x, y, z); b.castShadow = true; body.add(b); return b;
+}
+// body plate, top cover, battery, camera head at the front (front is -z in three)
+addBox(BODY.halfW * 2 + 16, 10, BODY.halfL * 2 + 16, M.body, 0, 0, 0);
+addBox(BODY.halfW * 2 - 6, 4, BODY.halfL * 2 - 10, M.top, 0, 7, 4);
+addBox(50, 18, 40, M.servo, 0, 17, 14);
+addBox(26, 22, 18, M.servo, 0, 18, -BODY.halfL - 2);
+const lens = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 4, 16), mat(0x111111, { metalness: 0.6, roughness: 0.2 }));
+lens.rotation.x = Math.PI / 2; lens.position.set(0, 20, -BODY.halfL - 12); body.add(lens);
+LEGS.forEach(l => addBox(20, 16, 20, M.servo, l.mx, -6, -l.my));
+
+const unitCyl = new THREE.CylinderGeometry(1, 1, 1, 12);
+const unitSph = new THREE.SphereGeometry(1, 14, 10);
+const legMesh = LEGS.map(() => {
+  const seg = (m, r) => { const c = new THREE.Mesh(unitCyl, m); c.userData.r = r; c.castShadow = true; scene.add(c); return c; };
+  const j = r => { const s = new THREE.Mesh(unitSph, M.joint); s.scale.setScalar(r); s.castShadow = true; scene.add(s); return s; };
+  return { coxa: seg(M.servo, 7), femur: seg(M.femur, 5.5), tibia: seg(M.tibia, 4.5), hip: j(8), knee: j(6.5), foot: j(4.5) };
+});
+const UP = new THREE.Vector3(0, 1, 0);
+function placeSeg(m, a, b) {
+  const d = b.clone().sub(a), len = d.length();
+  m.position.copy(a).addScaledVector(d, 0.5);
+  if (len > 1e-6) m.quaternion.setFromUnitVectors(UP, d.divideScalar(len));
+  m.scale.set(m.userData.r, Math.max(len, 0.01), m.userData.r);
+}
+
+function drawRobot() {
+  body.position.copy(W3(R.x, R.y, S.height));
+  body.rotation.y = R.yaw;
+  LEGS.forEach((l, i) => {
+    const pts = L.jointPositions(R.ang[i]).map(p => {
+      const b = legToBody(l, p);
+      const [wx, wy] = bodyToWorld(b[0], b[1]);
+      return W3(wx, wy, b[2] + S.height);
+    });
+    const m = legMesh[i];
+    placeSeg(m.coxa, pts[0], pts[1]); placeSeg(m.femur, pts[1], pts[2]); placeSeg(m.tibia, pts[2], pts[3]);
+    m.hip.position.copy(pts[1]); m.knee.position.copy(pts[2]); m.foot.position.copy(pts[3]);
+    const jm = R.bad[i] ? M.bad : M.joint;
+    m.hip.material = m.knee.material = m.foot.material = jm;
+  });
+}
+
+/* ---------- orbit camera ---------- */
+const cam = { yaw: 0.6, pitch: 0.5, dist: 520, tx: 0, ty: 0 };
+const ptrs = new Map();
+let pinch0 = 0, dist0 = 0;
+canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); if (ptrs.size === 2) { pinch0 = pinchLen(); dist0 = cam.dist; } });
+canvas.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId)) return;
+  const [px, py] = ptrs.get(e.pointerId);
+  ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+  if (ptrs.size === 1) {
+    cam.yaw -= (e.clientX - px) * 0.008;
+    cam.pitch = Math.max(0.05, Math.min(1.5, cam.pitch + (e.clientY - py) * 0.006));
+  } else if (ptrs.size === 2 && pinch0 > 0) {
+    cam.dist = Math.max(150, Math.min(2500, dist0 * pinch0 / Math.max(pinchLen(), 1)));
+  }
+});
+const ptrUp = e => { ptrs.delete(e.pointerId); pinch0 = 0; };
+canvas.addEventListener('pointerup', ptrUp); canvas.addEventListener('pointercancel', ptrUp);
+canvas.addEventListener('wheel', e => { cam.dist = Math.max(150, Math.min(2500, cam.dist * Math.exp(e.deltaY * 0.001))); e.preventDefault(); }, { passive: false });
+function pinchLen() { const p = [...ptrs.values()]; return Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); }
+
+function placeCamera(dt) {
+  const k = 1 - Math.exp(-dt * 4);
+  cam.tx += (R.x - cam.tx) * k; cam.ty += (R.y - cam.ty) * k;
+  const t = W3(cam.tx, cam.ty, S.height * 0.6);
+  // yaw 0 looks along the robot's start heading (+Y), from behind
+  const c = Math.cos(cam.pitch);
+  camera.position.set(t.x + Math.sin(cam.yaw) * c * cam.dist, t.y + Math.sin(cam.pitch) * cam.dist, t.z + Math.cos(cam.yaw) * c * cam.dist);
+  camera.lookAt(t);
+  sun.position.set(t.x + 300, t.y + 700, t.z + 200); sun.target.position.copy(t);
+  fine.position.x = Math.round(t.x / 600) * 600; fine.position.z = Math.round(t.z / 600) * 600;
+}
+
+/* ---------- UI ---------- */
+function setMode(m) {
+  R.mode = m;
+  $('mWalk').classList.toggle('on', m === 'walk'); $('mJoint').classList.toggle('on', m === 'joint');
+  const walk = m === 'walk';
+  ['stickL', 'stickR', 'acts'].forEach(id => $(id).hidden = !walk);
+  if (walk) { homeFeet(); R.phase = 0; R.idle = 0; showSide(null); }
+  else { R.demo = false; $('bDemo').classList.remove('on'); showSide('joint'); }
+}
+function toggleGait() { R.gait = R.gait === 'creep' ? 'trot' : 'creep'; $('bGait').textContent = GAITS[R.gait].label; }
+function startWave() { if (R.mode === 'walk') R.wave = WAVE_T; }
+$('mWalk').onclick = () => setMode('walk');
+$('mJoint').onclick = () => setMode('joint');
+$('bGait').onclick = toggleGait;
+$('bWave').onclick = startWave;
+$('bDemo').onclick = () => {
+  if (R.mode !== 'walk') setMode('walk');
+  R.demo = !R.demo; R.demoT = 0; $('bDemo').classList.toggle('on', R.demo);
+};
+$('bSet').onclick = () => showSide(sideKind === 'set' ? null : 'set');
+$('bInfo').onclick = () => { $('readout').hidden = !$('readout').hidden; $('bInfo').classList.toggle('on', !$('readout').hidden); };
+$('bInfo').classList.add('on');
+if (innerWidth < 720) { $('readout').hidden = true; $('bInfo').classList.remove('on'); }
+
+let sideKind = null, jointOut = [];
+function rowHTML(id, label, min, max, step, val) {
+  return `<div class="row"><label for="${id}">${label}</label><input id="${id}" type="range" min="${min}" max="${max}" step="${step}" value="${val}"><output id="${id}o"></output></div>`;
+}
+function showSide(kind) {
+  sideKind = kind;
+  const el = $('side');
+  el.hidden = !kind;
+  $('bSet').classList.toggle('on', kind === 'set');
+  if (kind === 'set') {
+    const items = [['height', 'Height', 25, 75, 1, ' mm'], ['spread', 'Spread', 25, 70, 1, ' mm'], ['stride', 'Stride', 0, 70, 1, ' mm'],
+      ['turnDeg', 'Turn', 0, 30, 1, '°'], ['lift', 'Lift', 5, 45, 1, ' mm'], ['cycle', 'Cycle', 0.6, 3, 0.1, ' s']];
+    el.innerHTML = '<h2>Gait settings</h2>' + items.map(([k, lab, a, b, st]) => rowHTML('s_' + k, lab, a, b, st, S[k])).join('') +
+      '<div class="btns"><button id="sReset">Defaults</button><button id="sHome">Re-home feet</button></div>';
+    items.forEach(([k, , , , , unit]) => {
+      const inp = $('s_' + k), out = $('s_' + k + 'o');
+      const show = () => out.textContent = (+inp.value).toFixed(k === 'cycle' ? 1 : 0) + unit;
+      inp.oninput = () => { S[k] = +inp.value; show(); if (k === 'spread') homeFeet(); };
+      show();
+    });
+    $('sReset').onclick = () => { Object.assign(S, DEFAULTS); homeFeet(); showSide('set'); };
+    $('sHome').onclick = homeFeet;
+  } else if (kind === 'joint') {
+    const lim = L.SERVO_LIMITS;
+    let h = '<h2>Servo angles</h2><div style="color:var(--dim);font-size:12px">SunFounder alpha (femur), beta (tibia), gamma (hip), in degrees. Slider range = library limits.</div>';
+    LEGS.forEach((l, i) => {
+      h += `<h2>${l.name}</h2>`;
+      ['alpha', 'beta', 'gamma'].forEach((n, j) => { h += rowHTML(`j${i}${j}`, n, lim[n][0], lim[n][1], 0.5, R.servo[i][j].toFixed(1)); });
+    });
+    h += '<div class="btns"><button id="jStand">Stand pose</button><button id="jZero">All zero</button><button id="jCopy">Copy angles</button></div>';
+    el.innerHTML = h;
+    jointOut = [];
+    LEGS.forEach((l, i) => ['alpha', 'beta', 'gamma'].forEach((n, j) => {
+      const inp = $(`j${i}${j}`);
+      inp.oninput = () => { R.servo[i][j] = +inp.value; applyServos(); };
+      jointOut.push([i, j, $(`j${i}${j}o`)]);
+    }));
+    $('jStand').onclick = () => { homeFeet(); solveLegs(); syncJointSliders(); };
+    $('jZero').onclick = () => { R.servo.forEach(s => s.fill(0)); syncJointSliders(); };
+    $('jCopy').onclick = () => {
+      const txt = JSON.stringify(R.servo.map(s => s.map(v => +v.toFixed(1))));
+      (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(() => { $('jCopy').textContent = 'Copied'; }, () => { $('jCopy').textContent = txt; });
+      setTimeout(() => { const b = $('jCopy'); if (b) b.textContent = 'Copy angles'; }, 1500);
+    };
+    syncJointSliders();
+  }
+}
+const DEFAULTS = Object.assign({}, S);
+function syncJointSliders() {
+  jointOut.forEach(([i, j]) => { $(`j${i}${j}`).value = R.servo[i][j]; });
+  applyServos();
+}
+function applyServos() {
+  R.servo.forEach((s, i) => { R.ang[i] = L.fromServo(s[0], s[1], s[2]); R.bad[i] = false; });
+  jointOut.forEach(([i, j, o]) => { o.textContent = R.servo[i][j].toFixed(1); });
+}
+
+let roTick = 0;
+function drawReadout(dt) {
+  if ($('readout').hidden || (roTick += dt) < 0.1) return;
+  roTick = 0;
+  let h = '<table><tr><th></th><th>alpha</th><th>beta</th><th>gamma</th><th>foot x,y,z</th></tr>';
+  LEGS.forEach((l, i) => {
+    const s = R.servo[i], lim = L.SERVO_LIMITS;
+    const cell = (v, n) => `<td class="${v < lim[n][0] || v > lim[n][1] || R.bad[i] ? 'bad' : ''}">${v.toFixed(1)}</td>`;
+    const f = L.fk(R.ang[i]).map(v => v.toFixed(0)).join(',');
+    h += `<tr><td class="lg">${l.name}</td>${cell(s[0], 'alpha')}${cell(s[1], 'beta')}${cell(s[2], 'gamma')}<td>${f}</td></tr>`;
+  });
+  h += `</table><div class="note">${R.mode === 'walk' ? GAITS[R.gait].label + ' gait' : 'Joint mode'}. Red = past servo limit or out of reach.</div>`;
+  $('readout').innerHTML = h;
+}
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  if (w < 720) cam.dist = Math.max(cam.dist, 600);
+}
+addEventListener('resize', resize); resize();
+
+/* ---------- main loop ---------- */
+function step(dt, cmdOverride) {
+  if (R.mode === 'walk') {
+    const cmd = cmdOverride || readInput(dt);
+    stepGait(dt, cmd);
+    if (R.wave > 0) R.wave = Math.max(0, R.wave - dt);
+    solveLegs();
+  }
+}
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  step(dt);
+  placeCamera(dt); drawRobot(); drawReadout(dt);
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+solveLegs();
+requestAnimationFrame(frame);
+
+/* Test hook: __sim.sim(seconds, cmd) steps headless; __sim.frame() renders. */
+window.__sim = {
+  R, S, LEGS, BODY, GAITS, L, setMode, homeFeet, solveLegs, toggleGait, startWave,
+  sim(sec, cmd = { fwd: 0, str: 0, turn: 0 }) { for (let t = 0; t < sec; t += 1 / 60) step(1 / 60, typeof cmd === 'function' ? cmd(t) : cmd); },
+  frame() { placeCamera(1); drawRobot(); renderer.render(scene, camera); },
+};
+</script>
+</body>
+</html>
