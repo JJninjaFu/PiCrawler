@@ -1,0 +1,280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1b1d1f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Spidey Remote</title>
+<style>
+:root{
+  --bg:#1b1d1f; --panel:#26292c; --panel2:#30343a; --line:#3d424a;
+  --text:#f1efe9; --dim:#9a9da3; --yellow:#f5b800; --orange:#ff6b1a; --red:#e03a2f; --green:#4fc26b;
+  --font:"Big Shoulders Display","IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+[hidden]{display:none!important}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--font);
+  overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none}
+body{display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr);height:100dvh;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+header{display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden;padding:8px 12px;background:var(--panel);border-bottom:3px solid var(--yellow)}
+h1{margin:0;font-size:22px;letter-spacing:.04em;text-transform:uppercase;color:var(--yellow);font-weight:800}
+.chip{font:12px var(--mono);padding:3px 7px;border-radius:4px;background:var(--panel2);color:var(--dim);white-space:nowrap}
+.chip.warn{background:var(--orange);color:#111}
+.chip.bad{background:var(--red);color:#fff}
+.chip.ok{color:var(--green)}
+.grow{flex:1}
+#cam{position:relative;background:#000;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+#cam img{width:100%;height:100%;object-fit:contain}
+#camMsg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;
+  color:var(--dim);font:14px var(--mono)}
+#doing{position:absolute;left:10px;bottom:10px;font:13px var(--mono);background:rgba(0,0,0,.6);padding:4px 8px;border-radius:4px}
+#who{position:absolute;right:10px;bottom:10px;font:13px var(--mono);background:rgba(0,0,0,.6);padding:4px 8px;border-radius:4px;max-width:60%}
+#ctl{display:grid;grid-template-columns:auto 1fr;gap:12px;padding:12px;background:var(--panel)}
+#stick{width:170px;height:170px;border-radius:50%;background:radial-gradient(circle,var(--panel2) 0 55%,#202326 56%);
+  border:3px solid var(--line);position:relative;touch-action:none}
+#stick::before,#stick::after{content:"";position:absolute;background:var(--line)}
+#stick::before{left:50%;top:12px;bottom:12px;width:2px;margin-left:-1px}
+#stick::after{top:50%;left:12px;right:12px;height:2px;margin-top:-1px}
+#knob{position:absolute;left:50%;top:50%;width:70px;height:70px;margin:-35px 0 0 -35px;border-radius:50%;
+  background:var(--yellow);box-shadow:0 3px 0 #a67c00,0 6px 14px rgba(0,0,0,.5);z-index:1}
+#stick.on{border-color:var(--yellow)}
+#right{display:flex;flex-direction:column;gap:10px;min-width:0}
+#stop{height:64px;border:0;border-radius:10px;background:var(--red);color:#fff;font:800 28px var(--font);
+  letter-spacing:.1em;box-shadow:0 4px 0 #8c1f17}
+#stop:active{transform:translateY(3px);box-shadow:0 1px 0 #8c1f17}
+#acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#acts button{height:44px;padding:0 2px;line-height:1;border:0;border-radius:8px;background:var(--panel2);color:var(--text);font:700 16px var(--font);
+  letter-spacing:.03em;box-shadow:0 3px 0 #15171a}
+#acts button:active,#acts button.hot{background:var(--orange);color:#111}
+.speed{display:flex;align-items:center;gap:8px;font:13px var(--mono);color:var(--dim)}
+.speed input{flex:1;accent-color:var(--yellow);height:28px}
+#speedV{color:var(--yellow);min-width:2.5em;text-align:right}
+#hello{position:fixed;inset:0;background:rgba(10,11,12,.92);display:flex;align-items:center;justify-content:center;z-index:10;padding:16px}
+#hello form{background:var(--panel);border-top:4px solid var(--yellow);border-radius:8px;padding:20px;width:min(340px,100%)}
+#hello h2{margin:0 0 6px;font-size:26px;color:var(--yellow);text-transform:uppercase}
+#hello p{margin:0 0 14px;font:14px var(--mono);color:var(--dim)}
+#hello input{width:100%;font:18px var(--mono);padding:10px;border-radius:6px;border:2px solid var(--line);background:#111;color:var(--text)}
+#hello button{margin-top:12px;width:100%;height:48px;border:0;border-radius:8px;background:var(--yellow);color:#111;font:800 20px var(--font)}
+/* Landscape phone: camera on the left, controls on the right */
+@media (orientation:landscape) and (max-height:560px){
+  body{grid-template-rows:auto minmax(0,1fr);grid-template-columns:minmax(0,1fr) 360px}
+  header{grid-column:1/3;padding:4px 10px}
+  h1{font-size:18px}
+  #stick{width:140px;height:140px;align-self:center}
+  #knob{width:58px;height:58px;margin:-29px 0 0 -29px}
+  #ctl{grid-template-columns:auto 1fr;gap:8px;padding:8px;align-content:center;overflow:auto}
+  #stop{height:52px}
+  #acts button{height:38px;font-size:14px}
+}
+@media (max-width:380px){ #stick{width:140px;height:140px} #knob{width:58px;height:58px;margin:-29px 0 0 -29px} }
+</style>
+</head>
+<body>
+<header>
+  <h1>Spidey</h1>
+  <span id="mode" class="chip" hidden>DRY RUN</span>
+  <span class="grow"></span>
+  <span id="bat" class="chip" hidden></span>
+  <span id="phones" class="chip">...</span>
+  <span id="net" class="chip">connecting</span>
+</header>
+<div id="cam">
+  <img id="feed" alt="" hidden>
+  <div id="camMsg">Connecting to the camera...</div>
+  <div id="doing">idle</div>
+  <div id="who" hidden></div>
+</div>
+<div id="ctl">
+  <div id="stick"><div id="knob"></div></div>
+  <div id="right">
+    <button id="stop">STOP</button>
+    <div id="acts"></div>
+    <label class="speed">speed <input id="speed" type="range" min="20" max="100" step="5" value="70"><span id="speedV">70</span></label>
+  </div>
+</div>
+<div id="hello" hidden>
+  <form>
+    <h2>Who's driving?</h2>
+    <p>Your name shows on the other phones so you know who moved Spidey last.</p>
+    <input id="nameIn" maxlength="20" placeholder="Your name" autocomplete="off">
+    <button>Go</button>
+  </form>
+</div>
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const store = {
+  get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
+  set(k,v){ try { localStorage.setItem(k,v); } catch(e){} },
+};
+let myId = store.get('spidey-id');
+if (!myId) { myId = Math.random().toString(36).slice(2, 10); store.set('spidey-id', myId); }
+let myName = store.get('spidey-name') || '';
+let lastState = null, failCount = 0;
+
+async function post(path, body = {}) {
+  try {
+    const r = await fetch(path, {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({...body, id: myId, name: myName || 'Phone'})});
+    const s = await r.json();
+    if (r.ok) show(s);
+    return s;
+  } catch(e) { setNet(false); }
+}
+
+// ---- name ----
+function askName() {
+  $('hello').hidden = false;
+  $('nameIn').value = myName;
+  setTimeout(() => $('nameIn').focus(), 50);
+}
+$('hello').querySelector('form').addEventListener('submit', e => {
+  e.preventDefault();
+  myName = $('nameIn').value.trim().slice(0, 20) || 'Phone';
+  store.set('spidey-name', myName);
+  $('hello').hidden = true;
+  post('/api/hello');
+});
+$('hello').addEventListener('touchstart', e => e.stopPropagation(), {passive:true});
+if (!myName) askName();
+
+// ---- stop / actions / speed ----
+function stop() { stick.release(false); post('/api/stop'); }
+$('stop').addEventListener('pointerdown', e => { e.preventDefault(); stop(); });
+let speedT = 0;
+$('speed').addEventListener('input', e => {
+  $('speedV').textContent = e.target.value;
+  clearTimeout(speedT);
+  speedT = setTimeout(() => post('/api/speed', {speed: +e.target.value}), 120);
+});
+function buildActions(list) {
+  const box = $('acts');
+  if (box.childElementCount) return;
+  for (const [key, label] of list) {
+    const b = document.createElement('button');
+    b.textContent = label; b.dataset.k = key;
+    b.addEventListener('pointerdown', e => { e.preventDefault(); stick.release(false); post('/api/action', {action:key}); });
+    box.appendChild(b);
+  }
+}
+
+// ---- joystick ----
+const stick = (() => {
+  const el = $('stick'), knob = $('knob');
+  let pid = null, x = 0, y = 0, timer = 0;
+  function send(press) { post('/api/drive', press ? {x, y, press: true} : {x, y}); }
+  function move(e) {
+    const r = el.getBoundingClientRect(), R = r.width / 2;
+    let dx = (e.clientX - r.left - R) / (R * 0.75), dy = -(e.clientY - r.top - R) / (R * 0.75);
+    const m = Math.hypot(dx, dy); if (m > 1) { dx /= m; dy /= m; }
+    x = +dx.toFixed(2); y = +dy.toFixed(2);
+    knob.style.transform = `translate(${dx * R * 0.6}px, ${-dy * R * 0.6}px)`;
+  }
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault(); pid = e.pointerId; el.setPointerCapture(pid); el.classList.add('on');
+    move(e); send(true); clearInterval(timer); timer = setInterval(send, 150);
+  });
+  el.addEventListener('pointermove', e => { if (e.pointerId === pid) move(e); });
+  const up = e => { if (e.pointerId === pid) release(true); };
+  el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  function release(tell) {
+    const was = pid !== null || x || y;
+    pid = null; x = y = 0; clearInterval(timer);
+    el.classList.remove('on'); knob.style.transform = '';
+    if (tell && was) send();
+  }
+  function setXY(nx, ny) {     // keyboard
+    x = nx; y = ny;
+    knob.style.transform = `translate(${nx * 50}px, ${-ny * 50}px)`;
+    clearInterval(timer);
+    if (x || y) { send(true); timer = setInterval(send, 150); } else send();
+  }
+  return {release, setXY, held: () => pid !== null || !!(x || y)};
+})();
+
+// keyboard for laptops: WASD / arrows drive, space stops, 1-9 actions
+const held = new Set();
+function keyDrive() {
+  const y = (held.has('w') ? 1 : 0) - (held.has('s') ? 1 : 0);
+  const x = (held.has('d') ? 1 : 0) - (held.has('a') ? 1 : 0);
+  stick.setXY(x, y);
+}
+const keyMap = {arrowup:'w', arrowdown:'s', arrowleft:'a', arrowright:'d'};
+addEventListener('keydown', e => {
+  if (!$('hello').hidden || e.repeat) return;
+  const k = keyMap[e.key.toLowerCase()] || e.key.toLowerCase();
+  if ('wasd'.includes(k) && k.length === 1) { held.add(k); keyDrive(); e.preventDefault(); }
+  else if (k === ' ') { held.clear(); stop(); e.preventDefault(); }
+  else if (/^[1-9]$/.test(k)) { const b = $('acts').children[+k - 1]; if (b) b.dispatchEvent(new PointerEvent('pointerdown')); }
+});
+addEventListener('keyup', e => {
+  const k = keyMap[e.key.toLowerCase()] || e.key.toLowerCase();
+  if (held.delete(k)) keyDrive();
+});
+// leaving the page while driving stops the robot (it would stop anyway after 0.7 s)
+document.addEventListener('visibilitychange', () => { if (document.hidden) { held.clear(); stick.release(true); } });
+addEventListener('blur', () => { if (held.size) { held.clear(); stick.release(true); } });
+
+// ---- status ----
+function setNet(ok) {
+  failCount = ok ? 0 : failCount + 1;
+  const n = $('net');
+  n.hidden = ok;
+  if (ok) return;
+  if (failCount > 1) { n.textContent = 'OFFLINE'; n.className = 'chip bad'; }
+}
+const label = d => d === 'idle' ? 'idle' : d.replace(/_/g, ' ');
+function show(s) {
+  setNet(true);
+  lastState = s;
+  buildActions(s.actions || []);
+  $('mode').hidden = !s.dry_run;
+  $('doing').textContent = s.error ? 'servo error: ' + s.error
+    : (s.latched && stick.held() && s.doing === 'idle') ? 'stopped by ' + (s.last_by === myName ? 'you' : s.last_by) + ', let go and push again'
+    : label(s.doing);
+  $('doing').style.color = s.error ? 'var(--orange)' : (s.doing === 'idle' ? '' : 'var(--yellow)');
+  const p = s.phones || [];
+  $('phones').textContent = p.length + (p.length === 1 ? ' phone' : ' phones');
+  $('phones').title = p.join(', ');
+  if (s.last_by && s.last_age !== null && s.last_age < 30) {
+    $('who').hidden = false;
+    $('who').textContent = (s.last_by === myName ? 'you' : s.last_by) + ' · ' + Math.round(s.last_age) + 's ago';
+  } else $('who').hidden = true;
+  if (s.battery) {
+    const b = $('bat'); b.hidden = false; b.textContent = s.battery.toFixed(1) + ' V';
+    b.className = 'chip' + (s.battery < 6.6 ? ' bad' : s.battery < 7.0 ? ' warn' : '');
+  }
+  const sp = $('speed');
+  if (document.activeElement !== sp && +sp.value !== s.speed) { sp.value = s.speed; $('speedV').textContent = s.speed; }
+  for (const b of $('acts').children) b.classList.toggle('hot', s.doing.replace(/ /g, '_') === b.dataset.k);
+  camera(s);
+}
+let camOn = false;
+function camera(s) {
+  const img = $('feed'), msg = $('camMsg');
+  if (!s.camera) { img.hidden = true; msg.hidden = false; msg.textContent = s.camera_note || 'No camera'; camOn = false; return; }
+  if (!camOn) {
+    camOn = true;
+    img.onload = () => { img.hidden = false; msg.hidden = true; };
+    img.onerror = () => { img.hidden = true; msg.hidden = false; msg.textContent = 'Camera feed dropped, retrying...'; camOn = false; };
+    img.src = '/stream.mjpg?t=' + Date.now();
+  }
+}
+async function poll() {
+  try {
+    const r = await fetch('/api/state?id=' + myId, {cache:'no-store'});
+    show(await r.json());
+  } catch(e) { setNet(false); camOn = false; }
+  setTimeout(poll, 1000);
+}
+// count this phone as connected even before it sends a command
+setInterval(() => post('/api/hello'), 3000);
+post('/api/hello');
+poll();
+})();
+</script>
+</body>
+</html>

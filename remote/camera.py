@@ -1,0 +1,99 @@
+"""Camera feed shared by every phone.
+
+One thread encodes JPEGs (only while someone is watching) and every viewer
+reads the newest one, so a second phone costs almost nothing extra.
+"""
+
+import threading
+import time
+
+
+class Camera:
+    def __init__(self, source, fps=15, quality=70, log=print):
+        self.source = source        # callable -> image array (BGR) or None
+        self.fps = fps
+        self.quality = quality
+        self.log = log
+        self.cond = threading.Condition()
+        self.jpeg = None
+        self.seq = 0
+        self.viewers = 0
+        self.running = True
+        threading.Thread(target=self._loop, name="camera", daemon=True).start()
+
+    def _loop(self):
+        import cv2
+        params = [int(cv2.IMWRITE_JPEG_QUALITY), self.quality]
+        while self.running:
+            t = time.monotonic()
+            if self.viewers:
+                try:
+                    img = self.source()
+                    if img is not None:
+                        ok, buf = cv2.imencode(".jpg", img, params)
+                        if ok:
+                            with self.cond:
+                                self.jpeg = buf.tobytes()
+                                self.seq += 1
+                                self.cond.notify_all()
+                except Exception as e:
+                    self.log(f"camera frame failed: {e}")
+                    time.sleep(1)
+            time.sleep(max(0.0, 1 / self.fps - (time.monotonic() - t)))
+
+    def frames(self):
+        """Generator of JPEG bytes for one viewer."""
+        with self.cond:
+            self.viewers += 1
+        try:
+            seen = 0          # seq 0 = no frame yet
+            while self.running:
+                with self.cond:
+                    self.cond.wait_for(lambda: self.seq != seen or not self.running, timeout=2)
+                    if self.seq == seen:
+                        continue
+                    seen, jpeg = self.seq, self.jpeg
+                yield jpeg
+        finally:
+            with self.cond:
+                self.viewers -= 1
+
+
+def vilib_source(size=(640, 480), log=print):
+    """Start the Pi camera through SunFounder's vilib and return a frame getter."""
+    from vilib import Vilib
+    # camera_start() waits forever if the camera is missing (its thread exits),
+    # so start it on the side and give up after a while.
+    threading.Thread(target=Vilib.camera_start, kwargs={"size": size}, daemon=True).start()
+    t = time.monotonic()
+    while not Vilib.camera_run:
+        if time.monotonic() - t > 15:
+            raise RuntimeError("camera did not start (check the ribbon cable, try rpicam-hello)")
+        time.sleep(0.1)
+    log("camera: vilib started")
+
+    def get():
+        img = Vilib.img
+        return img if hasattr(img, "shape") else None
+    return get
+
+
+def test_pattern_source(size=(640, 480)):
+    """Moving test card for dry runs (needs numpy + opencv)."""
+    import cv2
+    import numpy as np
+    w, h = size
+    t0 = time.monotonic()
+
+    def get():
+        t = time.monotonic() - t0
+        img = np.zeros((h, w, 3), np.uint8)
+        img[:] = (40, 36, 32)
+        for i in range(0, w, 40):
+            cv2.line(img, (i, 0), (i, h), (60, 56, 50), 1)
+        x = int((w - 80) * (0.5 + 0.5 * np.sin(t)))
+        cv2.rectangle(img, (x, h // 2 - 40), (x + 80, h // 2 + 40), (0, 184, 245), -1)
+        cv2.putText(img, f"DRY RUN  {time.strftime('%H:%M:%S')}", (20, 40),
+                    cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2, cv2.LINE_AA)
+        return img
+    return get

@@ -5,6 +5,7 @@ JJ & Michael's SunFounder PiCrawler (4-legged spider robot) on a Raspberry Pi 5.
 ## Layout
 - `setup/` - one-time setup scripts for the Pi
 - `src/picrawler_app/` - our robot programs
+- `remote/` - phone remote: `sudo python3 remote/server.py`, then open http://picrawler.local:8080 (see `remote/README.md`)
 - `tests/` - tests (runnable without hardware)
 - `logs/` - install/run logs (not tracked in git)
 
