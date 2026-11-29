@@ -22,7 +22,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from controller import ACTIONS, Controller, FakeCrawler  # noqa: E402
+from controller import ACTIONS, DANCES, MAIN, Controller, FakeCrawler  # noqa: E402
 from talk import AplayOut, Busy, FakeOut, Talk  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -61,6 +61,7 @@ class Remote:
         s["camera_note"] = self.camera_note
         s["viewers"] = self.camera.viewers if self.camera else 0
         s["swap_rb"] = bool(self.camera and self.camera.swap_rb)
+        s["camera_on"] = bool(self.camera and self.camera.on)
         s["talking"] = self.talk.talking() if self.talk else None
         s["can_talk"] = self.talk is not None
         s["https_port"] = self.https_port
@@ -68,7 +69,8 @@ class Remote:
             s["battery"] = round(self.battery(), 2) if self.battery else None
         except Exception:
             s["battery"] = None
-        s["actions"] = [[k, v[0]] for k, v in ACTIONS.items()]
+        s["actions"] = [[k, ACTIONS[k][0]] for k in MAIN]
+        s["dances"] = [[k, ACTIONS[k][0]] for k in DANCES]
         return s
 
 
@@ -177,6 +179,10 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/camera":
                 if r.camera and "swap_rb" in data:
                     r.camera.swap_rb = bool(data["swap_rb"])
+                if r.camera and "on" in data:
+                    r.camera.set_on(data["on"])
+            elif path == "/api/rest":
+                ctl.set_rest(bool(data.get("on")), by=name)
             elif path == "/api/hello":
                 pass
             else:

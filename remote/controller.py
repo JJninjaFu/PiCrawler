@@ -4,11 +4,14 @@ One worker thread owns the robot. Phones only change the shared intent
 (drive direction, queued action, stop), so two phones never talk to the
 servos at the same time. The newest command wins and Stop always wins.
 
-Two walking modes:
+Three walking modes:
   smooth   our own gait (src/picrawler_app/gait.py, same as the sim): strafe
            in any direction with the left stick and rotate with the right,
-           both at once. Servos are written 50 times a second through
+           both at once. One foot up at a time with the body swaying over the
+           others. Servos are written 50 times a second through
            Picrawler.servo_write_all, which applies the calibration offsets.
+  fast     the same sticks on a trot (diagonal pairs of feet together, no
+           sway): about 3x the walking speed and 5x the turning speed.
   classic  SunFounder's built-in forward/backward/turn moves, played one leg
            step at a time so Stop lands after the current step.
 """
@@ -20,7 +23,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
-from picrawler_app.gait import Gait, Settings, servo_list  # noqa: E402
+from picrawler_app.gait import Gait, servo_list, settings_for  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import tricks  # noqa: E402  our own dances (remote/tricks.py)
@@ -30,7 +33,7 @@ ACTIONS = {
     "stand": ("Stand", "stand"),
     "sit": ("Sit", "sit"),
     "wave": ("Wave", "wave"),
-    "dance": ("Dance", "dance"),
+    "dance": ("SunFounder dance", "dance"),
     "push_up": ("Push-up", "push up"),
     "look_left": ("Look left", "look left"),
     "look_right": ("Look right", "look right"),
@@ -39,18 +42,27 @@ ACTIONS = {
 }
 ACTIONS.update(tricks.ACTIONS)   # Groove, Twist, Hula, ... (src/picrawler_app/moves.py)
 
+# What the phone shows: MAIN as buttons (next to Rest and the Dance menu),
+# DANCES in the Dance menu in this order (Hula first, our own dances, then
+# SunFounder's). "sit" is still an action, but the Rest button does it now.
+MAIN = ("stand",)
+_FIRST = ("hula", "headbang")
+DANCES = tuple(_FIRST) + tuple(k for k in tricks.ACTIONS if k not in _FIRST) + (
+    "wave", "dance", "push_up", "look_left", "look_right", "look_up", "look_down")
+
 GAITS = ("forward", "backward", "turn left", "turn right")
 
 DEADZONE = 0.25     # stick deflection (0..1) that counts as "centered"
 DRIVE_TIMEOUT = 0.7  # s without a joystick update -> stop walking (dead man)
 SPEED_MIN, SPEED_MAX = 20, 100
 SPEED_DEFAULT = 40   # gentle until the new gait has been seen on the robot
-MODES = ("smooth", "classic")
+MODES = ("smooth", "fast", "classic")
 TICK = 0.02          # smooth gait servo update period (50 Hz)
 MAX_DPS = 428        # smooth gait safety cap (deg/s), SunFounder's own servo limit.
                      # The gait itself stays under it at every speed (tests check),
                      # because a clipped servo lags and then catches up: a jerk.
 CYCLE_SLOW, CYCLE_FAST = 3.2, 2.0   # seconds per gait cycle at speed 20 and 100
+TROT_SLOW, TROT_FAST = 1.6, 0.9     # the same for fast mode (tests check the servo cap)
 
 
 def pick_gait(x, y, r=0.0):
@@ -72,10 +84,12 @@ def deadzone(v):
     return math.copysign((abs(v) - DEADZONE / 2) / (1 - DEADZONE / 2), v)
 
 
-def cycle_for(speed):
-    """Speed slider (20..100) -> seconds per smooth gait cycle (3.2 s .. 2.0 s)."""
+def cycle_for(speed, mode="smooth"):
+    """Speed slider (20..100) -> seconds per gait cycle: smooth 3.2 s .. 2.0 s,
+    fast 1.6 s .. 0.9 s."""
     f = (clamp(speed, SPEED_MIN, SPEED_MAX) - SPEED_MIN) / (SPEED_MAX - SPEED_MIN)
-    return CYCLE_SLOW - (CYCLE_SLOW - CYCLE_FAST) * f
+    slow, fast = (TROT_SLOW, TROT_FAST) if mode == "fast" else (CYCLE_SLOW, CYCLE_FAST)
+    return slow - (slow - fast) * f
 
 
 def clamp(v, lo, hi):
@@ -93,6 +107,13 @@ class FakeCrawler:
             n = {"dance": 8, "push up": 6, "wave": 5}.get(name, 4 if name in GAITS else 2)
             return [[[45, 45, -50]] * 4 for _ in range(n)]
 
+    class _Servo:
+        def __init__(self):
+            self.pw = None
+
+        def pulse_width(self, v):
+            self.pw = v
+
     def __init__(self, log=None):
         self.move_list = self._Moves()
         self.stand_position = 0
@@ -100,6 +121,7 @@ class FakeCrawler:
         self.writes = 0
         self.log = log
         self.servo_positions = [0.0] * 12
+        self.servo_list = [self._Servo() for _ in range(12)]
         self.current_coord = [[45, 0, -30], [70, 0, -30], [70, 0, -30], [45, 45, -30]]  # sitting
 
     def do_step(self, step, speed=50):
@@ -126,6 +148,7 @@ class Controller:
         self.drive = (0.0, 0.0, 0.0)  # strafe, forward, rotate
         self.drive_t = 0.0
         self.pending = None         # queued action name
+        self.rest = False           # Rest button: sat down with the servos let go
         self.stop_gen = 0           # bumped by every Stop
         self.latched = False        # True after Stop until someone re-presses the stick
         self.doing = "idle"
@@ -133,6 +156,7 @@ class Controller:
         self.last_t = 0.0
         self.error = None
         self.timing = None          # smooth gait: servo write time and late ticks
+        self.relaxed = 0            # servos let go by the last Rest
         self.running = True
         self.thread = threading.Thread(target=self._loop, name="robot", daemon=True)
 
@@ -158,6 +182,7 @@ class Controller:
             self.drive_t = time.monotonic()
             if pick_gait(x, y, r):
                 self.pending = None   # driving cancels a queued trick
+                self.rest = False     # and wakes it from Rest
                 self._mark(by)
         self.wake.set()
 
@@ -182,9 +207,25 @@ class Controller:
             raise KeyError(name)
         with self.lock:
             self.pending = name
+            self.rest = False
             self.drive = (0.0, 0.0, 0.0)
             self.latched = True       # a held stick elsewhere can't cut the trick short
             self.stop_gen += 1        # interrupt whatever is running now
+            self._mark(by)
+        self.wake.set()
+
+    def set_rest(self, on, by=None):
+        """Rest on: stop, sit down and let the servos go limp (no holding
+        current, saves battery). Rest off: stand up. Pushing a stick or a
+        trick button also ends a rest."""
+        with self.lock:
+            if bool(on) == self.rest:
+                return
+            self.rest = bool(on)
+            self.pending = "_rest" if on else "stand"
+            self.drive = (0.0, 0.0, 0.0)
+            self.latched = True
+            self.stop_gen += 1
             self._mark(by)
         self.wake.set()
 
@@ -208,6 +249,7 @@ class Controller:
                 "dry_run": self.dry_run,
                 "error": self.error,
                 "latched": self.latched,
+                "rest": self.rest,
                 "timing": self.timing,
             }
 
@@ -239,9 +281,9 @@ class Controller:
             gen = self.stop_gen
             if self.pending:
                 name, self.pending = self.pending, None
-                return ACTIONS[name][1], gen
+                return ("_rest" if name == "_rest" else ACTIONS[name][1]), gen
             x, y, r = self._drive_now()
-            if self.mode == "smooth":
+            if self.mode in ("smooth", "fast"):
                 return ("smooth" if pick_gait(x, y, r) else None), gen
             return pick_gait(x, y, r), gen
 
@@ -250,16 +292,18 @@ class Controller:
             move, gen = self._next()
             if not move:
                 with self.lock:
-                    self.doing = "idle"
+                    self.doing = "resting" if self.rest else "idle"
                 self.wake.wait(0.1)
                 self.wake.clear()
                 continue
             with self.lock:
-                self.doing = "walking" if move == "smooth" else move
+                self.doing = {"smooth": "walking", "_rest": "resting"}.get(move, move)
                 speed = self.speed
             try:
                 if move == "smooth":
                     self._walk(gen)
+                elif move == "_rest":
+                    self._rest(gen)
                 elif tricks.is_trick(move):
                     tricks.play(self, move, gen)
                 else:
@@ -280,6 +324,22 @@ class Controller:
             if gen is not None and gen != self.stop_gen:
                 return
             c.do_step(step, speed=speed)
+
+    def _rest(self, gen):
+        """Sit, then stop the servo pulses so the servos go limp. The next
+        servo write (standing up, walking, a trick) switches them back on."""
+        self._play("sit", 40, gen)
+        if gen != self.stop_gen:
+            return
+        n = 0
+        for s in getattr(self.crawler, "servo_list", None) or []:
+            try:
+                s.pulse_width(0)    # robot_hat PWM: 0 = no pulse, the servo lets go
+                n += 1
+            except Exception as e:
+                self.log(f"rest: could not relax a servo ({e})")
+                break
+        self.relaxed = n
 
     # ---- smooth gait -----------------------------------------------------
     def _stopped(self, gen):
@@ -324,7 +384,10 @@ class Controller:
     def _walk(self, gen):
         """Run the strafe/rotate gait until the sticks are released and the feet
         have stepped home, or until Stop / a trick / a mode change."""
-        gait = Gait(Settings(cycle=cycle_for(self.speed)))
+        with self.lock:
+            mode = self.mode
+        kind = "trot" if mode == "fast" else "creep"
+        gait = Gait(settings_for(kind, cycle_for(self.speed, mode)), kind)
         if not self._home_feet(gait, gen):
             return
         coords = gait.leg_coords()
@@ -336,7 +399,7 @@ class Controller:
             with self.lock:
                 x, y, r = self._drive_now()
                 speed = self.speed
-            gait.s.cycle = cycle_for(speed)
+            gait.s.cycle = cycle_for(speed, mode)
             coords = gait.step(TICK, deadzone(y), deadzone(x), deadzone(r))
             t0 = time.monotonic()
             self._write(coords, TICK)

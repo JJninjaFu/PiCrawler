@@ -67,6 +67,20 @@ h1{margin:0;font-size:22px;letter-spacing:.04em;text-transform:uppercase;color:v
 #talkHelp a{display:block;margin:12px 0;padding:12px;border-radius:8px;background:var(--green);color:#111;text-align:center;font:800 18px var(--font);text-decoration:none}
 #talkHelp button{width:100%;height:40px;border:0;border-radius:8px;background:var(--panel2);color:var(--text);font:700 16px var(--font)}
 .toggles{display:flex;gap:6px}
+.tools{display:flex;gap:6px}
+.tools #talk{flex:2;min-width:0}
+#camBtn{flex:1;min-width:0;height:44px;border:0;border-radius:8px;background:var(--panel2);color:var(--text);font:700 15px var(--font)}
+#camBtn.off{color:var(--dim)}
+#acts button.on{background:var(--yellow);color:#111}
+#acts button{white-space:nowrap}
+#danceMenu{position:fixed;inset:0;background:rgba(10,11,12,.88);display:flex;align-items:center;justify-content:center;z-index:9;padding:12px}
+#danceMenu>div{background:var(--panel);border-top:4px solid var(--orange);border-radius:8px;padding:12px;width:min(520px,100%);max-height:100%;overflow:auto}
+#danceMenu h2{margin:0 0 10px;font-size:22px;color:var(--orange);text-transform:uppercase;display:flex;justify-content:space-between;align-items:center}
+#danceMenu h2 button{height:36px;padding:0 14px;border:0;border-radius:8px;background:var(--panel2);color:var(--text);font:700 16px var(--font)}
+#danceList{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#danceList button{height:46px;padding:0 4px;line-height:1.05;border:0;border-radius:8px;background:var(--panel2);color:var(--text);font:700 16px var(--font);box-shadow:0 3px 0 #15171a}
+#danceList button:active,#danceList button.hot{background:var(--orange);color:#111}
+#danceList hr{grid-column:1/-1;border:0;border-top:1px solid var(--line);margin:4px 0}
 .toggles button{flex:1;height:32px;border:0;border-radius:6px;background:var(--panel2);color:var(--dim);font:12px var(--mono)}
 .toggles button b{color:var(--yellow);font-weight:600}
 #right{display:flex;flex-direction:column;gap:10px;min-width:0}
@@ -126,9 +140,13 @@ h1{margin:0;font-size:22px;letter-spacing:.04em;text-transform:uppercase;color:v
     <div id="acts"></div>
     <label class="speed">speed <input id="speed" type="range" min="20" max="100" step="5" value="40"><span id="speedV">40</span></label>
     <div class="toggles"><button id="modeBtn">walk: <b>smooth</b></button><button id="colBtn">colours: <b>fixed</b></button></div>
-    <button id="talk" hidden>🎤 hold to talk</button>
+    <div class="tools"><button id="talk" hidden>🎤 hold to talk</button><button id="camBtn" hidden>📷 on</button></div>
   </div>
 </div>
+<div id="danceMenu" hidden><div>
+  <h2>Dance <button id="danceClose">close</button></h2>
+  <div id="danceList"></div>
+</div></div>
 <div id="talkHelp" hidden><div>
   <b>Talking needs the secure page.</b> Phones only let a web page use the mic over https.
   <a id="talkLink" href="#">Open the secure page</a>
@@ -196,16 +214,39 @@ $('speed').addEventListener('input', e => {
   clearTimeout(speedT);
   speedT = setTimeout(() => post('/api/speed', {speed: +e.target.value}), 120);
 });
-function buildActions(list) {
+function actBtn(box, key, label, after) {
+  const b = document.createElement('button');
+  b.textContent = label; b.dataset.k = key;
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault(); drive.releaseAll(false); post('/api/action', {action:key}); if (after) after();
+  });
+  box.appendChild(b);
+  return b;
+}
+function buildActions(s) {
   const box = $('acts');
   if (box.childElementCount) return;
-  for (const [key, label] of list) {
-    const b = document.createElement('button');
-    b.textContent = label; b.dataset.k = key;
-    b.addEventListener('pointerdown', e => { e.preventDefault(); drive.releaseAll(false); post('/api/action', {action:key}); });
-    box.appendChild(b);
+  for (const [key, label] of s.actions || []) actBtn(box, key, label);
+  // Rest: sit and let the servos go limp (saves battery). Tap again to stand.
+  const rest = document.createElement('button');
+  rest.id = 'restBtn'; rest.textContent = 'Rest';
+  rest.addEventListener('pointerdown', e => {
+    e.preventDefault(); drive.releaseAll(false); post('/api/rest', {on: !(lastState && lastState.rest)});
+  });
+  box.appendChild(rest);
+  const dance = document.createElement('button');
+  dance.id = 'danceBtn'; dance.textContent = 'Dance';
+  dance.addEventListener('click', () => { $('danceMenu').hidden = false; });
+  box.appendChild(dance);
+  // the menu: ours first (Hula on top), a line, then SunFounder's
+  const list = $('danceList'), close = () => { $('danceMenu').hidden = true; };
+  for (const [key, label] of s.dances || []) {
+    if (key === 'wave') list.appendChild(document.createElement('hr'));
+    actBtn(list, key, label, close);
   }
 }
+$('danceClose').addEventListener('click', () => { $('danceMenu').hidden = true; });
+$('danceMenu').addEventListener('click', e => { if (e.target.id === 'danceMenu') $('danceMenu').hidden = true; });
 
 // ---- sticks ----
 // Left: walk in any direction (x strafe, y forward). Right: rotate (r, left/right only).
@@ -283,7 +324,9 @@ addEventListener('keydown', e => {
   const k = keyMap[e.key.toLowerCase()] || e.key.toLowerCase();
   if (k.length === 1 && 'wasdqe'.includes(k)) { held.add(k); keyDrive(); e.preventDefault(); }
   else if (k === ' ') { held.clear(); stop(); e.preventDefault(); }
-  else if (/^[1-9]$/.test(k)) { const b = $('acts').children[+k - 1]; if (b) b.dispatchEvent(new PointerEvent('pointerdown')); }
+  else if (/^[1-9]$/.test(k)) { const b = $('danceList').querySelectorAll('button')[+k - 1]; if (b) b.dispatchEvent(new PointerEvent('pointerdown')); }
+  else if (k === 'r') { const b = $('restBtn'); if (b) b.dispatchEvent(new PointerEvent('pointerdown')); }
+  else if (k === 'escape') $('danceMenu').hidden = true;
 });
 addEventListener('keyup', e => {
   const k = keyMap[e.key.toLowerCase()] || e.key.toLowerCase();
@@ -295,7 +338,10 @@ addEventListener('blur', () => { if (held.size) { held.clear(); drive.releaseAll
 
 // walk style and camera colour toggles
 $('modeBtn').addEventListener('click', () => {
-  if (lastState) post('/api/mode', {mode: lastState.mode === 'smooth' ? 'classic' : 'smooth'});
+  if (lastState) post('/api/mode', {mode: {smooth: 'fast', fast: 'classic'}[lastState.mode] || 'smooth'});
+});
+$('camBtn').addEventListener('click', () => {
+  if (lastState) post('/api/camera', {on: !lastState.camera_on});
 });
 $('colBtn').addEventListener('click', () => {
   if (lastState) post('/api/camera', {swap_rb: !lastState.swap_rb});
@@ -383,7 +429,7 @@ const label = d => d === 'idle' ? 'idle' : d.replace(/_/g, ' ');
 function show(s) {
   setNet(true);
   lastState = s;
-  buildActions(s.actions || []);
+  buildActions(s);
   $('mode').hidden = !s.dry_run;
   $('doing').textContent = s.error ? 'servo error: ' + s.error
     : (s.latched && drive.held() && s.doing === 'idle') ? 'stopped by ' + s.last_by + ', let go and push again'
@@ -402,7 +448,15 @@ function show(s) {
   }
   const sp = $('speed');
   if (document.activeElement !== sp && +sp.value !== s.speed) { sp.value = s.speed; $('speedV').textContent = s.speed; }
-  for (const b of $('acts').children) b.classList.toggle('hot', s.doing.replace(/ /g, '_') === b.dataset.k);
+  const now = s.doing.replace(/ /g, '_').replace(/^trick:_/, '');
+  for (const b of $('acts').children) b.classList.toggle('hot', !!b.dataset.k && now === b.dataset.k);
+  for (const b of $('danceList').querySelectorAll('button')) b.classList.toggle('hot', now === b.dataset.k);
+  const dancing = (s.dances || []).some(([k]) => k === now);
+  if ($('danceBtn')) $('danceBtn').classList.toggle('hot', dancing);
+  if ($('restBtn')) { $('restBtn').classList.toggle('on', !!s.rest); $('restBtn').textContent = s.rest ? 'Wake' : 'Rest'; }
+  $('camBtn').hidden = !s.camera;
+  $('camBtn').textContent = s.camera_on ? '📷 on' : '📷 off';
+  $('camBtn').classList.toggle('off', !s.camera_on);
   $('talk').hidden = !s.can_talk;
   $('talk').classList.toggle('busy', !!s.talking && !$('talk').classList.contains('on'));
   $('talkInd').hidden = !s.talking;
@@ -416,6 +470,12 @@ let camOn = false;
 function camera(s) {
   const img = $('feed'), msg = $('camMsg');
   if (!s.camera) { img.hidden = true; msg.hidden = false; msg.textContent = s.camera_note || 'No camera'; camOn = false; return; }
+  if (!s.camera_on) {
+    if (camOn || !img.hidden) { img.removeAttribute('src'); img.hidden = true; }
+    camOn = false; msg.hidden = false;
+    msg.textContent = 'Camera off to save battery. Tap 📷 to turn it back on.';
+    return;
+  }
   if (!camOn) {
     camOn = true;
     img.onload = () => { img.hidden = false; msg.hidden = true; };
