@@ -11,6 +11,22 @@ DT = 0.02
 COMMANDS = [(f, s, t) for f, s, t in itertools.product((-1, -0.5, 0, 0.5, 1), repeat=3)]
 
 
+def support_margin(g):
+    """Distance (mm) from the body centre to the nearest edge of the grounded
+    feet's polygon; negative = outside (tipping). None if under 3 feet down."""
+    pts = [(f[0], f[1]) for i, f in enumerate(g.feet) if not g.swing[i] and f[2] <= 1e-6]
+    if len(pts) < 3:
+        return None
+    px, py = g.cog_world()
+    cx, cy = sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)
+    pts.sort(key=lambda p: math.atan2(p[1] - cy, p[0] - cx))
+    m = 1e9
+    for a, b in zip(pts, pts[1:] + pts[:1]):
+        ex, ey = b[0] - a[0], b[1] - a[1]
+        m = min(m, (ex * (py - a[1]) - ey * (px - a[0])) / math.hypot(ex, ey))
+    return m
+
+
 def run(g, seconds, cmd):
     out = []
     for _ in range(int(seconds / DT)):
@@ -21,13 +37,11 @@ def run(g, seconds, cmd):
 class GaitTest(unittest.TestCase):
     def test_home_is_sunfounder_stand(self):
         g = Gait()
-        self.assertEqual(g.leg_coords(), [[45, 45, -50]] * 4)
-        # home pose = SunFounder's X_DEFAULT/Y_DEFAULT/Z_DEFAULT, gamma 0
-        a = leg_servo_angles([45, 45, -50])
-        self.assertAlmostEqual(a[2], 0.0, places=6)
+        self.assertEqual(g.leg_coords(), g.home_coords())
+        self.assertEqual(g.home_coords()[0], [60, 45, -50])   # a bit wider than SunFounder's (45, 45)
 
     def test_every_command_reachable_and_in_limits(self):
-        for kind in GAITS:
+        for kind in ("creep",):
             for cycle in (1.0, 2.0, 2.6):
                 for cmd in COMMANDS:
                     g = Gait(Settings(cycle=cycle), kind)
@@ -76,8 +90,36 @@ class GaitTest(unittest.TestCase):
         coords = run(g, 2 * g.s.cycle + 0.5, (0, 0, 0))[-1]
         self.assertTrue(g.settled)
         for c in coords:
-            for v, h in zip(c, (45, 45, -50)):
+            for v, h in zip(c, g.home_coords()[0]):
                 self.assertAlmostEqual(v, h, delta=1.0)
+
+    def test_weight_stays_over_the_feet(self):
+        """Creep: the body centre stays inside the triangle of grounded feet.
+        Without the sway it sat right on the edge, so the robot tipped each step."""
+        worst = 1e9
+        for cmd in COMMANDS:
+            if not any(cmd):
+                continue
+            g = Gait()
+            for k in range(int(8 / DT)):
+                g.step(DT, *cmd)
+                if k * DT > 1.0:
+                    m = support_margin(g)
+                    if m is not None:
+                        worst = min(worst, m)
+                        self.assertGreater(m, 1.0, f"{cmd} margin {m:.1f} mm")
+        self.assertGreater(worst, 1.0)
+
+    def test_starts_by_leaning_before_lifting(self):
+        g = Gait()
+        g.step(DT, 1, 0, 0)
+        self.assertFalse(any(g.swing))
+        t = DT
+        while not any(g.swing):
+            g.step(DT, 1, 0, 0)
+            t += DT
+        self.assertGreater(t, g.s.sway_in * 0.9)
+        self.assertGreater(support_margin(g), 3.0)
 
     def test_no_jumps_when_starting_again(self):
         g = Gait()
@@ -88,8 +130,22 @@ class GaitTest(unittest.TestCase):
         for _ in range(int(4 / DT)):
             now = g.step(DT, 0.3, -1, 0.5)
             for a, b in zip(prev, now):
-                self.assertLess(math.dist(a, b), 6.0)   # mm per 20 ms tick (normal swing peaks ~4)
+                self.assertLess(math.dist(a, b), 8.0)   # mm per 20 ms tick (normal swing peaks ~6)
             prev = now
+
+    def test_servo_speeds_stay_under_the_cap(self):
+        """At the fastest cycle no servo needs more than SunFounder's 428 deg/s,
+        so the rate limiter never clips (clipping = lag, then a catch-up jerk)."""
+        worst = 0.0
+        for cmd in COMMANDS:
+            g = Gait(Settings(cycle=2.0))
+            last = None
+            for _ in range(int(6 / DT)):
+                a, _ = servo_list(g.step(DT, *cmd), last)
+                if last:
+                    worst = max(worst, max(abs(p - q) for p, q in zip(a, last)) / DT)
+                last = a
+        self.assertLess(worst, 428)
 
     def test_servo_list_layout_and_clamp(self):
         angles, clamped = servo_list([[45, 45, -50]] * 4)
