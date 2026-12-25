@@ -10,6 +10,7 @@ that vilib already brings) on the real robot.
 """
 
 import argparse
+import errno
 import json
 import os
 import signal
@@ -303,13 +304,22 @@ def main(argv=None):
     a = ap.parse_args(argv)
     log = lambda m: print(m, flush=True)  # noqa: E731
 
+    # Take the port before touching the servos: two servers must never both drive
+    # the robot, and the one started at power-on may already be running.
+    try:
+        srv = ThreadingHTTPServer((a.host, a.port), Handler)
+    except OSError as e:
+        if e.errno != errno.EADDRINUSE:
+            raise
+        log(f"Port {a.port} is in use, so the remote is probably already running. Just open it on your phone.")
+        log("To stop the one that starts by itself:  sudo systemctl stop spidey-remote")
+        return 3
+    srv.daemon_threads = True
     crawler, dry = make_robot(a.dry_run, log)
     ctl = Controller(crawler, dry_run=dry, log=log).start()
     cam, note = make_camera(dry, not a.no_camera, log, swap_rb=not a.no_swap_rb, ev=a.ev)
     talk = make_talk(dry, not a.no_talk, log)
 
-    srv = ThreadingHTTPServer((a.host, a.port), Handler)
-    srv.daemon_threads = True
     secure = None
     if a.https_port:
         try:
@@ -353,4 +363,4 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

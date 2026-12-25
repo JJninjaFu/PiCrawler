@@ -18,10 +18,64 @@ Drive Spidey from a phone browser: two floating sticks (each appears under your 
 - **Our dances** (Hula, Headbang, Groove, Twist, Tap dance, Wave combo, Victory, Full routine) are at the top of the Dance list. They play through the same 50 Hz rate-limited servo path as smooth mode, and the speed slider sets their tempo: 40 plays them at about two thirds of their designed pace, 100 at 1.2x. Preview them in the sim first (Dance button).
 - **colours: fixed / raw** swaps red and blue in the camera feed. Fixed is the default because the feed came out blue on the robot.
 
-## Start it (on the Pi)
+## Use Spidey anywhere (its own Wi-Fi)
+
+After a one time setup, switching Spidey on is all you do. The remote starts by itself. If a Wi-Fi that Spidey knows is around, it joins that, as before. If not, it makes its own Wi-Fi called **Spidey**, and your phone joins that. No internet or phone hotspot needed.
+
+### Day to day, away from home
+
+1. Switch Spidey on, on the floor with room for its legs (they move when the remote starts). Wait about 2 minutes.
+2. On your phone, go to Settings > Wi-Fi, join **Spidey** and type the password you picked.
+3. In Safari open `http://10.42.0.1:8080` (type the `http://` part too).
+
+Your phone may say there is no internet connection. That is right, stay on it. If the page won't load, turn off Cellular Data and any VPN, then try again. `http://picrawler.local:8080` may work too, but the number is the sure one. The talk button's secure page is `https://10.42.0.1:8443`.
+
+At home nothing changes: `http://picrawler.local:8080` on the normal Wi-Fi.
+
+### Set it up at Teresa's (over Wi-Fi)
+
+1. Switch Spidey on and connect with Pi Connect (Remote shell).
+2. Type these by hand, pressing Enter after each:
 
 ```bash
-cd ~/PiCrawler
+cd ~/picrawler
+git pull
+sudo bash setup/spidey-wifi.sh
+```
+
+3. Pick a password when it asks (or press Enter for the one it suggests) and write it down.
+4. Put Spidey on the floor and type `sudo reboot`.
+5. Try the hotspot before you rely on it. Reconnect and type `sudo bash ~/picrawler/setup/spidey-wifi.sh test`. Spidey switches to its own Wi-Fi for 10 minutes, then comes back. The Pi Connect window freezes meanwhile, which is normal.
+
+### Set it up with a monitor and keyboard
+
+1. Plug the monitor and keyboard into Spidey and switch it on.
+2. It needs internet once, to get this update. Click the Wi-Fi icon at the top right and join the Wi-Fi there, or plug in a network cable. (No desktop? Type `sudo nmtui`.)
+3. Open Terminal and do steps 2 to 5 above. The screen stays on during the test, so you can watch.
+
+Spidey remembers a Wi-Fi you join this way and will use it from then on when it is in range. Your phone then has to be on that same Wi-Fi.
+
+### Undo it, check on it, change the password
+
+```bash
+sudo bash ~/picrawler/setup/spidey-wifi.sh off      # undo everything
+sudo bash ~/picrawler/setup/spidey-wifi.sh status   # what is running, and the password
+sudo bash ~/picrawler/setup/spidey-wifi.sh          # run it again to change the password
+```
+
+### Good to know
+
+- The remote now runs from power-on, so don't also start it by hand. If you do, it says it is already running and leaves the robot alone.
+- **Before running calibration or SunFounder's examples**, stop the remote so two programs don't fight over the servos: `sudo systemctl stop spidey-remote`. Start it again with `sudo systemctl start spidey-remote`, and use `restart` after a `git pull`.
+- If home Wi-Fi drops for a minute, Spidey switches to its own. When no phone has used that for 10 minutes, it switches off for under a minute to look for home Wi-Fi again.
+- On its own Wi-Fi, Spidey has no internet, so Pi Connect and `git pull` don't work there.
+- Anyone with the Spidey password can drive it.
+- It needs NetworkManager (Raspberry Pi OS and Ubuntu Desktop have it). On Ubuntu Server it stops and says so without changing anything.
+
+## Start it by hand (on the Pi)
+
+```bash
+cd ~/picrawler
 sudo python3 remote/server.py
 ```
 
@@ -93,6 +147,7 @@ W/S or up/down for forward and back, A/D sideways, Q/E or left/right to rotate, 
 - `../src/picrawler_app/gait.py` the strafe/rotate gait (`../tests/test_gait.py` checks every stick combination stays reachable and inside the servo limits)
 - `tricks.py` plays our dances (`../src/picrawler_app/moves.py`) on the robot thread
 - `static/index.html` the phone page
+- `../setup/spidey-wifi.sh` installs the Wi-Fi fallback and start at power-on; `../setup/spidey_wifi.py` is the service that picks home Wi-Fi or hotspot (`../tests/test_wifi.py`)
 - `talk.py` the talk button: one talker at a time, phone audio into `aplay`
 - `../tests/test_remote.py`, `../tests/test_talk.py` hardware-free tests (`python3 -m unittest`)
 
@@ -102,6 +157,7 @@ Classic mode, smooth mode, the camera (with the colour fix) and the multi-phone 
 
 Not tested on the robot yet:
 
+- Spidey's own Wi-Fi and the remote starting at power-on. The setup script ran against a real NetworkManager in the cloud, but there was no Wi-Fi radio there.
 - Fast mode (the trot). First time: speed 40, hand near it. If it rocks too much or a foot scuffs, lower the speed or go back to smooth.
 - Rest: whether the servos really go limp when their pulse stops (`pulse_width(0)`), and the small settle when they switch back on.
 - Camera off and back on (`Vilib.camera_close`, then `camera_start` again).
